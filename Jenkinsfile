@@ -1,5 +1,5 @@
 pipeline {
-    agent { label "docker" }
+    agent { label "ubuntu" }
 
     options {
         timeout(time: 60, unit: 'MINUTES')
@@ -29,8 +29,6 @@ pipeline {
 
         // Credentials IDs
         DOCKER_CREDS     = credentials("docker-registry-creds")
-        SONAR_TOKEN      = credentials("sonarqube-token")
-        SLACK_WEBHOOK_URL = credentials("slack-webhook-token")
     }
 
     stages {
@@ -65,17 +63,14 @@ pipeline {
         stage('3. Code Quality & Security Scanning') {
             steps {
                 echo "📊 Running SonarQube Scanner..."
-                withSonarQubeEnv('SonarQube') {
-                    sh "sonar-scanner"
-                }
-            }
-        }
-
-        stage('Quality Gate') {
-            steps {
-                echo "⏳ Waiting for SonarQube Quality Gate result..."
-                timeout(time: 10, unit: "MINUTES") {
-                    waitForQualityGate abortPipeline: false
+                // No SonarQube server is configured on the Osaka Jenkins yet: report, never block the deploy.
+                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+                    withSonarQubeEnv('SonarQube') {
+                        sh "sonar-scanner"
+                    }
+                    timeout(time: 10, unit: "MINUTES") {
+                        waitForQualityGate abortPipeline: false
+                    }
                 }
             }
         }
