@@ -16,6 +16,8 @@ tracing.workspace = true
 uuid.workspace = true
 bytes = "1"
 futures-core = "0.3"
+# try_join for independent reads; runtime-free, so use cases stay off tokio.
+futures-util = { version = "0.3", default-features = false }
 
 [dev-dependencies]
 tokio.workspace = true

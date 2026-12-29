@@ -2268,6 +2268,7 @@ dependencies = [
  "bytes",
  "chrono",
  "futures-core",
+ "futures-util",
  "portfolio-domain",
  "thiserror",
  "tokio",
