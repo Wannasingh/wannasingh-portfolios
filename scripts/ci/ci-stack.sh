@@ -51,15 +51,15 @@ up() {
     --tmpfs /var/lib/mysql:rw,size=1g --env-file "$tmp/db.env" "$id-db" >/dev/null
 
   echo "waiting for MariaDB to finish the migrations..."
+  local routines=""
   for _ in $(seq 1 90); do
-    if docker exec "$id-db" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot -h127.0.0.1 -N -e "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=\"wannasingh_portfolio\""' 2>/dev/null | grep -qE '^[0-9]+$'; then
+    routines="$(docker exec "$id-db" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot -h127.0.0.1 -N -e "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=\"wannasingh_portfolio\""' 2>/dev/null || true)"
+    if [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 51)); then
       break
     fi
     sleep 2
   done
-  local routines
-  routines="$(docker exec "$id-db" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot -h127.0.0.1 -N -e "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=\"wannasingh_portfolio\""')"
-  [[ "$routines" -ge 51 ]] || { echo "ci-stack: only $routines procedures" >&2; logs; exit 1; }
+  [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 51)) || { echo "ci-stack: only $routines procedures" >&2; logs; exit 1; }
 
   local db_url="mysql://root:$db_pw@db:3306/wannasingh_portfolio"
   printf 'MARIADB_URL=%s\nJWT_SECRET=%s\nCOOKIE_SECURE=false\nPUBLIC_BASE_URL=http://portfolio:3000\nLOG_FORMAT=json\nAPI_BIND_ADDR=0.0.0.0:8080\n' \
