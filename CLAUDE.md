@@ -62,3 +62,20 @@ Rules:
 * File names are kebab-case; one exported component per concern.
 * Tailwind scans `src/app`, `src/components`, `src/features`, `src/hooks` and `src/lib`. A new top-level source folder must be added to `content` in `tailwind.config.ts`, or its classes are silently dropped.
 * Navigation: there is no header or sidebar. The site is one page (`/` with `#work`, `#about`, `#contact`) plus `/blog`; the icons live on the right of the command bar, with the account icon last. `/portfolio`, `/about` and `/hire-me` redirect to the sections.
+
+## Backend (Rust, clean architecture) — `backend/`
+
+Cargo workspace; dependencies point inward only (`api` → `infrastructure` → `application` → `domain`).
+
+| Crate | Folder | What goes there |
+|---|---|---|
+| `portfolio-domain` | `crates/domain` | Entities and value objects (`User`, `Email`, `Username`, `Password`, `Role`), validation, `FieldErrors`. No I/O, no frameworks. |
+| `portfolio-application` | `crates/application` | Use cases (`AuthService`) and the ports they need (`UserRepository`, `PasswordHasher`, `TokenService`, `Clock`). Unit-tested with in-memory fakes. |
+| `portfolio-infrastructure` | `crates/infrastructure` | Adapters: config from env, MariaDB pools (`Database::primary()` for writes and read-your-writes, `reader()` for replica reads), sqlx repositories, Argon2id hasher (verifies legacy PBKDF2 `salt:hash` and re-hashes on login), HS256 JWT. |
+| `portfolio-api` | `crates/api` | axum routes under `/api/v1`, extractors (`ApiJson`, `SignedIn`, `Admin`), error mapping, and `main.rs` as the composition root. |
+
+* **Run on dev**: `cd backend && COOKIE_SECURE=false infisical run --env=dev -- cargo run -p portfolio-api` (listens on `127.0.0.1:8080`; Next.js rewrites `/api/v1/*` there). Rust lives at `/opt/homebrew/opt/rustup/bin`.
+* **Check**: `cargo fmt --check && cargo clippy --all-targets && cargo test` — clippy must be warning-free.
+* **Config** (Infisical): `MARIADB_URL` (required; `mariadb://` or `mysql://`, `?socket=` for prod Galera), `MARIADB_REPLICA_URL` (optional), `JWT_SECRET` (required, ≥ 32 chars). Optional: `API_BIND_ADDR`, `SESSION_TTL_DAYS` (7), `COOKIE_SECURE` (true), `DB_MAX_CONNECTIONS` (10), `LOG_FORMAT=json`, `RUST_LOG`.
+* **Contract**: matches `src/lib/api/endpoints.ts` / `types.ts`. Errors are always `{ "error": { "code", "message", "fields"? } }`; 401 not signed in, 403 not allowed, 409 duplicate, 422 validation. The session is the HttpOnly `wsh_session` cookie.
+* **Rules**: handlers stay thin (parse → call a use case → map the result); SQL lives only in `infrastructure`; never log secrets (`Config` and `Password` redact themselves in `Debug`); auth reads go to the primary.

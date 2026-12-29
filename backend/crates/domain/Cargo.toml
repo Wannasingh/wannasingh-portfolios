@@ -1,0 +1,16 @@
+[package]
+name = "portfolio-domain"
+description = "Entities and business rules. No I/O, no frameworks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+serde.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

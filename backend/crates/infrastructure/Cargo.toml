@@ -1,0 +1,34 @@
+[package]
+name = "portfolio-infrastructure"
+description = "Adapters: MariaDB (primary/replica), password hashing, JWT, configuration."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+portfolio-domain.workspace = true
+portfolio-application.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+argon2 = "0.5"
+hex = "0.4"
+log = "0.4"
+jsonwebtoken = "9"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+subtle = "2"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "mysql", "chrono", "macros"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

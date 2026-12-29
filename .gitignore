@@ -49,3 +49,6 @@ database/oracle_migrations/save_secrets.js
 # Infisical (config is committed in .infisical.json; tokens never are)
 .infisical-token
 **/.infisical-token
+
+# Rust backend build output
+/backend/target/

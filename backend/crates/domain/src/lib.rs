@@ -1,0 +1,10 @@
+//! Domain layer: entities, value objects and the rules that keep them valid.
+//! Nothing here knows about HTTP, SQL or the runtime.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+pub mod user;
+pub mod validation;
+
+pub use user::{Email, NewUser, Password, Role, User, UserId, Username};
+pub use validation::FieldErrors;

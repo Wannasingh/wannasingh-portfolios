@@ -1,0 +1,49 @@
+use std::sync::Arc;
+
+use portfolio_application::auth::AuthService;
+use portfolio_infrastructure::Database;
+
+use crate::session::CookieSettings;
+
+/// Shared by every handler. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState {
+    pub auth: AuthService,
+    pub health: Arc<dyn HealthProbe>,
+    pub cookies: CookieSettings,
+}
+
+/// What `/health` asks about. A trait so tests can run without a database.
+#[async_trait::async_trait]
+pub trait HealthProbe: Send + Sync {
+    async fn primary(&self) -> NodeHealth;
+    async fn replica(&self) -> NodeHealth;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeHealth {
+    Up { latency_ms: u128 },
+    Down,
+    NotConfigured,
+}
+
+#[async_trait::async_trait]
+impl HealthProbe for Database {
+    async fn primary(&self) -> NodeHealth {
+        self.primary_status().await.into()
+    }
+    async fn replica(&self) -> NodeHealth {
+        self.replica_status().await.into()
+    }
+}
+
+impl From<portfolio_infrastructure::db::NodeStatus> for NodeHealth {
+    fn from(status: portfolio_infrastructure::db::NodeStatus) -> Self {
+        use portfolio_infrastructure::db::NodeStatus;
+        match status {
+            NodeStatus::Up { latency_ms } => NodeHealth::Up { latency_ms },
+            NodeStatus::Down => NodeHealth::Down,
+            NodeStatus::NotConfigured => NodeHealth::NotConfigured,
+        }
+    }
+}
