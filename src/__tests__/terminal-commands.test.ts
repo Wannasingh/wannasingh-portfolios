@@ -27,7 +27,6 @@ describe("site terminal commands", () => {
 
   it("maps pages to a working directory", () => {
     expect(cwdFor("/")).toBe("~");
-    expect(cwdFor("/portfolio")).toBe("~/work");
     expect(cwdFor("/blog/12")).toBe("~/blog");
   });
 
@@ -40,7 +39,7 @@ describe("site terminal commands", () => {
   it("cd navigates and refuses admin for guests", async () => {
     const c = ctx();
     await findCommand("cd")!.run(["work"], c);
-    expect(c.navigate).toHaveBeenCalledWith("/portfolio");
+    expect(c.navigate).toHaveBeenCalledWith("/#work");
     const denied = await findCommand("cd")!.run(["admin"], c);
     expect(denied[0]?.kind).toBe("err");
   });

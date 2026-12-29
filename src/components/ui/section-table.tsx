@@ -52,3 +52,20 @@ export function SectionRow({
     </div>
   );
 }
+
+/** Plain lists laid out on the SectionTable grid, one per column. */
+export function SectionLists({ lists }: Readonly<{ lists: React.ReactNode[][] }>) {
+  return (
+    <div className={cn(TABLE_GRID, "text-[13px] text-muted-foreground")}>
+      {lists.map((items, i) => (
+        <ul key={i} className="min-w-0 space-y-[3px]">
+          {items.map((item, j) => (
+            <li key={j} className="truncate">
+              {item}
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  );
+}

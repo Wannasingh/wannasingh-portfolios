@@ -3,37 +3,25 @@ import type { Project } from "@/app/lib/api-client";
 import { resolveImageUrl } from "@/app/lib/storage-utils";
 import { Badge } from "@/components/ui/badge";
 import { DescriptionList } from "@/components/ui/description-list";
-import { TABLE_GRID } from "@/components/ui/section-table";
 import { TextLink } from "@/components/ui/text-link";
-import { formatYear, isExternalUrl, padIndex } from "@/lib/format";
-import { cn } from "@/lib/utils";
-import { projectCategory } from "@/features/portfolio/api";
+import { isExternalUrl } from "@/lib/format";
 
-/** One project on the Work page. The element id is the project id, for /portfolio#<id> links. */
-export function ProjectEntry({ project, index }: Readonly<{ project: Project; index: number }>) {
+/** The expanded body of a project row: image, story, stack and links. */
+export function ProjectDetails({ project }: Readonly<{ project: Project }>) {
   const image = project.image_path ? resolveImageUrl(project.image_path) : null;
   const numbers = [project.latency && `latency ${project.latency}`, project.throughput && `throughput ${project.throughput}`]
     .filter(Boolean)
     .join(" · ");
 
   return (
-    <article id={project.id} data-project={project.id} className="rule-dashed scroll-mt-10 py-12">
-      <div className={cn(TABLE_GRID, "mb-5")}>
-        <h2 className="text-[13px] text-foreground">
-          <span className="mr-2 font-mono text-muted-foreground">{padIndex(index + 1)}</span>
-          {project.title}
-        </h2>
-        <span className="truncate text-muted-foreground">{projectCategory(project)}</span>
-        <span className="text-right tabular-nums text-muted-foreground">{formatYear(project.created_at)}</span>
-      </div>
-
+    <div className="pb-8 pt-4">
       {image && (
         // eslint-disable-next-line @next/next/no-img-element -- project images come through the media proxy
         <img
           src={image}
           alt={project.title}
           loading="lazy"
-          className="mb-6 aspect-[16/9] w-full rounded-sm border border-border object-cover grayscale transition duration-500 hover:grayscale-0"
+          className="mb-6 aspect-[16/9] w-full rounded-sm border border-border object-cover"
         />
       )}
 
@@ -73,6 +61,6 @@ export function ProjectEntry({ project, index }: Readonly<{ project: Project; in
           )}
         </div>
       )}
-    </article>
+    </div>
   );
 }

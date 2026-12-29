@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useAuth } from "@/features/auth/auth-context";
 import { messageApi } from "@/lib/api/endpoints";
 import { UserAvatar } from "@/components/ui/user-avatar";
+import { IconLink } from "@/components/layout/icon-button";
 
 const UNREAD_POLL_MS = 30_000;
 
@@ -47,15 +48,9 @@ export function AccountMenu({ onNavigate }: Readonly<{ onNavigate?: () => void }
 
   if (!user) {
     return (
-      <Link
-        href="/login"
-        onClick={onNavigate}
-        title="Log in"
-        aria-label="Log in"
-        className="flex h-7 w-7 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-muted-foreground hover:text-foreground"
-      >
-        <UserRound className="h-3.5 w-3.5" />
-      </Link>
+      <IconLink href="/login" label="Log in">
+        <UserRound />
+      </IconLink>
     );
   }
 
@@ -76,7 +71,7 @@ export function AccountMenu({ onNavigate }: Readonly<{ onNavigate?: () => void }
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-56 p-1">
+      <PopoverContent side="top" align="end" className="w-56 p-1">
         <div className="border-b border-border px-3 py-2">
           <p className="truncate text-[13px] text-foreground">{user.name}</p>
           <p className="truncate text-xs text-muted-foreground">@{user.username}</p>

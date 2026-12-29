@@ -1,5 +1,4 @@
 import { Overline } from "@/components/ui/overline";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 /** Narrow centred reading column used by every content page. */
@@ -34,21 +33,5 @@ export function PageHeader({
       {subtitle && <p className="mt-1 text-muted-foreground">{subtitle}</p>}
       {children && <div className="mt-6 max-w-xl leading-relaxed text-muted-foreground">{children}</div>}
     </header>
-  );
-}
-
-/** Placeholder shaped like a page while its data loads. */
-export function PageSkeleton() {
-  return (
-    <PageColumn>
-      <div className="space-y-3 pt-24" aria-busy="true" aria-label="Loading">
-        <Skeleton className="h-6 w-2/3" />
-        <Skeleton className="h-6 w-1/2" />
-        <div className="h-10" />
-        {[0, 1, 2, 3].map((i) => (
-          <Skeleton key={i} className="h-4 w-full opacity-60" />
-        ))}
-      </div>
-    </PageColumn>
   );
 }

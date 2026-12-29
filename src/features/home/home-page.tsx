@@ -1,60 +1,57 @@
-// Landing: intro → latest writing → data wall → work → experience → services/stack.
+// The one-page home: intro → writing → data wall → work → about → contact.
+// The command bar at the bottom links to #work, #about, #contact and the blog.
 
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { SectionRow, SectionTable, TABLE_GRID } from "@/components/ui/section-table";
+import { SectionLists, SectionRow, SectionTable } from "@/components/ui/section-table";
+import { StatusDot } from "@/components/ui/status-dot";
 import { TextLink } from "@/components/ui/text-link";
+import { LiveClock } from "@/components/layout/live-clock";
 import { PageColumn, PageHeader } from "@/components/layout/page";
 import { formatShortDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { latestPosts } from "@/features/blog/api.server";
 import { postHref } from "@/features/blog/category-color";
+import { ContactSection } from "@/features/contact/contact-section";
 import { DataWall } from "@/features/home/data-wall";
-import { HomeSidebarPanel } from "@/features/home/home-sidebar-panel";
 import { listProjects } from "@/features/portfolio/api";
 import { WorkTable } from "@/features/portfolio/work-table";
-import { FALLBACK_EMAIL, getProfileSafe, listExperiences, listServices, safeList } from "@/features/profile/api";
+import { AboutSection } from "@/features/profile/about-section";
+import {
+  FALLBACK_EMAIL,
+  getProfileSafe,
+  listAvailability,
+  listExperiences,
+  listServices,
+  safeList,
+} from "@/features/profile/api";
 import { DEFAULT_SERVICES, STACK } from "@/features/profile/cv";
 
-function TextColumn({ title, items }: Readonly<{ title: string; items: string[] }>) {
-  return (
-    <div>
-      <p className="mb-3 text-foreground">{title}</p>
-      <ul className="space-y-[3px] text-muted-foreground">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 export async function HomePage() {
-  const [profile, projects, experiences, services, posts] = await Promise.all([
+  const [profile, projects, experiences, services, availability, posts] = await Promise.all([
     getProfileSafe(),
     safeList(listProjects),
     safeList(listExperiences),
     safeList(listServices),
+    safeList(listAvailability),
     latestPosts(5),
   ]);
 
-  const name = profile?.name || "Wannasingh";
   const email = profile?.email || FALLBACK_EMAIL;
-  const jobs = experiences.filter((e) => e.type === "work");
 
   return (
     <PageColumn>
-      <HomeSidebarPanel name={name} role={profile?.role || "Full Stack Developer & DBA"} />
-
       <PageHeader
-        className="pb-24 sm:pt-28"
+        className="pb-20 sm:pt-28"
+        label={`${profile?.name || "Wannasingh"} · ${profile?.role || "Full Stack Developer & DBA"}`}
         title={
           <>
             I build full-stack products and keep the databases under them fast and alive — from schema to Galera
             cluster. If you&apos;d like to work together, email me at <TextLink href={`mailto:${email}`}>{email}</TextLink>.
           </>
         }
-      />
+      >
+        <StatusDot>Available for work · Bangkok, TH</StatusDot>
+      </PageHeader>
 
       <SectionTable columns={["Writing", "Topic", "Date"]} id="writing">
         {posts && posts.length > 0 ? (
@@ -79,7 +76,7 @@ export async function HomePage() {
         </div>
       </SectionTable>
 
-      <SectionTable columns={["Project", "Area", "Year"]} id="work">
+      <SectionTable columns={["Work", "Area", "Year"]} id="work" className="scroll-mt-8">
         {projects.length > 0 ? (
           <WorkTable projects={projects} />
         ) : (
@@ -87,18 +84,18 @@ export async function HomePage() {
         )}
       </SectionTable>
 
-      {jobs.length > 0 && (
-        <SectionTable columns={["Experience", "", "Period"]}>
-          {jobs.map((job) => (
-            <SectionRow key={job.id} cells={[job.title, "", job.period]} />
-          ))}
-        </SectionTable>
-      )}
+      <SectionTable columns={["Services", "Stack", ""]}>
+        <SectionLists lists={[services.length > 0 ? services.map((s) => s.title) : DEFAULT_SERVICES, STACK]} />
+      </SectionTable>
 
-      <section className={cn("rule-dashed py-12", TABLE_GRID)}>
-        <TextColumn title="Services" items={services.length > 0 ? services.map((s) => s.title) : DEFAULT_SERVICES} />
-        <TextColumn title="Stack" items={STACK} />
-      </section>
+      <AboutSection profile={profile} experiences={experiences} />
+
+      <ContactSection profile={profile} availability={availability} />
+
+      <footer className="rule-dashed flex items-center justify-between pt-6 font-mono text-[11px] text-muted-foreground">
+        <LiveClock />
+        <span>© {new Date().getFullYear()} {profile?.name || "Wannasingh"}</span>
+      </footer>
     </PageColumn>
   );
 }

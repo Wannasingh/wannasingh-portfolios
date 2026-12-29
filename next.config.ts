@@ -41,6 +41,14 @@ const nextConfig: NextConfig = {
   experimental: {
     optimizeCss: true,
   },
+  // PF-21: Work, About and Contact are sections of the one-page home now.
+  async redirects() {
+    return [
+      { source: "/portfolio", destination: "/#work", permanent: false },
+      { source: "/about", destination: "/#about", permanent: false },
+      { source: "/hire-me", destination: "/#contact", permanent: false },
+    ];
+  },
   async rewrites() {
     // PF-18: the Rust backend serves /api/v1 (BACKEND_URL comes from Infisical; dev default below).
     const backend = (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");

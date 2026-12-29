@@ -48,7 +48,7 @@ Layers follow atomic design, but folders use the names the Next.js/React communi
 | Layer | Folder | What goes there |
 |---|---|---|
 | Atoms & molecules | `src/components/ui/` | shadcn primitives plus small shared building blocks (`Kbd`, `StatusDot`, `Overline`, `TextLink`, `Badge` variants, `DescriptionList`, `SectionTable`, `Field`, `TagFilter`, `UserAvatar`, loading/error/empty states). No data fetching, no domain types. |
-| Templates | `src/components/layout/` | App shell, site sidebar, `SidebarPanel`, `PageColumn` / `PageHeader` / `PageSkeleton`, theme switcher. |
+| Templates | `src/components/layout/` | `AppShell` (content + bottom command bar), `SiteNav`, `IconLink` / `IconButton` / `BarDivider`, `ThemeMenu`, `PageColumn` / `PageHeader`, `SplitLayout`, clock. |
 | Providers | `src/components/providers/` | React context providers that wrap the app. |
 | Organisms (by domain) | `src/features/<domain>/` | `auth`, `blog`, `portfolio`, `profile`, `contact`, `home`, `terminal`, `admin`. Each holds its page component, its sections, and its data access (`api.ts`, `api.server.ts` for server-only reads). |
 | Pages | `src/app/**/page.tsx` | Routes only: metadata plus rendering one feature page. No UI logic. |
@@ -60,3 +60,5 @@ Rules:
 * Data for one domain is read in one place (`features/<domain>/api.ts`), never queried inline in a page or another feature.
 * Formatting (dates, years, padding, URL checks) goes through `lib/format.ts`.
 * File names are kebab-case; one exported component per concern.
+* Tailwind scans `src/app`, `src/components`, `src/features`, `src/hooks` and `src/lib`. A new top-level source folder must be added to `content` in `tailwind.config.ts`, or its classes are silently dropped.
+* Navigation: there is no header or sidebar. The site is one page (`/` with `#work`, `#about`, `#contact`) plus `/blog`; the icons live on the right of the command bar, with the account icon last. `/portfolio`, `/about` and `/hire-me` redirect to the sections.

@@ -3,7 +3,14 @@ import { Inter, JetBrains_Mono } from "next/font/google";
 import "@/app/globals.css";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/components/providers/theme-provider";
-import ClientLayout from "@/components/layout/app-shell";
+import { AppShell } from "@/components/layout/app-shell";
+import { BarDivider } from "@/components/layout/icon-button";
+import { SiteNav } from "@/components/layout/site-nav";
+import { ThemeMenu } from "@/components/layout/theme-menu";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { AccountMenu } from "@/features/auth/account-menu";
+import { AuthProvider } from "@/features/auth/auth-context";
+import { SiteTerminal } from "@/features/terminal/site-terminal";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -69,9 +76,26 @@ export default function RootLayout({
             enableSystem={false}
             disableTransitionOnChange
           >
-          <ClientLayout>
-            {children}
-          </ClientLayout>
+          <AuthProvider>
+            <TooltipProvider delayDuration={200}>
+              <AppShell
+                bar={
+                  <SiteTerminal
+                    actions={
+                      <>
+                        <SiteNav />
+                        <BarDivider />
+                        <ThemeMenu />
+                        <AccountMenu />
+                      </>
+                    }
+                  />
+                }
+              >
+                {children}
+              </AppShell>
+            </TooltipProvider>
+          </AuthProvider>
           <Toaster richColors position="bottom-right" />
         </ThemeProvider>
       </body>

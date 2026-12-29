@@ -55,9 +55,9 @@ const ok = (text: string): Line => ({ kind: "ok", text });
 export const DIRECTORIES: Record<string, string> = {
   "~": "/",
   blog: "/blog",
-  work: "/portfolio",
-  about: "/about",
-  contact: "/hire-me",
+  work: "/#work",
+  about: "/#about",
+  contact: "/#contact",
   account: "/account",
   messages: "/messages",
   admin: "/admin",
@@ -69,6 +69,7 @@ export function cwdFor(pathname: string): string {
   if (pathname === "/") return "~";
   const first = pathname.split("/").filter(Boolean)[0] ?? "";
   const dir = Object.entries(DIRECTORIES).find(([, href]) => href === `/${first}`)?.[0] ?? first;
+  // Sections of the one-page home all live under ~.
   return `~/${dir}`;
 }
 

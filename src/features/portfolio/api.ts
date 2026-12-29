@@ -18,5 +18,5 @@ export function projectCategory(project: Pick<Project, "category">): string {
 }
 
 export function projectHref(project: Pick<Project, "id">): string {
-  return `/portfolio#${project.id}`;
+  return `/#${project.id}`;
 }

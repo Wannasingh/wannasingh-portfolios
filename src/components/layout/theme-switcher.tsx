@@ -25,8 +25,8 @@ export function ThemeSwitcher() {
                 aria-label={t.label}
                 onClick={() => setTheme(t.id)}
                 className={cn(
-                  "relative h-5 w-5 overflow-hidden rounded-full border border-sidebar-border transition-transform hover:scale-110",
-                  active && "ring-1 ring-sidebar-foreground ring-offset-2 ring-offset-sidebar",
+                  "relative h-5 w-5 overflow-hidden rounded-full border border-border transition-transform hover:scale-110",
+                  active && "ring-1 ring-foreground ring-offset-2 ring-offset-popover",
                 )}
                 style={{ background: `linear-gradient(135deg, ${t.swatch[0]} 50%, ${t.swatch[1]} 50%)` }}
               />

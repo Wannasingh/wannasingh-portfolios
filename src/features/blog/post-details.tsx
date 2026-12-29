@@ -25,7 +25,7 @@ export function PostDetails({
       <p className="mb-3 flex items-center gap-2 text-[12px] text-muted-foreground">
         Selected <Badge variant="tag">{post.category?.name ?? "Notes"}</Badge>
       </p>
-      <p className="mb-3 text-[15px] leading-snug text-sidebar-foreground">{post.title}</p>
+      <p className="mb-3 text-[15px] leading-snug text-foreground">{post.title}</p>
       {post.description && <p className="mb-4 text-muted-foreground">{post.description}</p>}
       <DescriptionList
         variant="ruled"
@@ -40,7 +40,7 @@ export function PostDetails({
       {sample ? (
         <p className="mt-5 font-mono text-[11px] text-muted-foreground">sample post — the reader opens once the API is up</p>
       ) : (
-        <Link href={postHref(post)} className="mt-5 inline-flex items-center gap-1.5 text-sidebar-foreground hover:underline">
+        <Link href={postHref(post)} className="mt-5 inline-flex items-center gap-1.5 text-foreground hover:underline">
           Read the post <ArrowRight className="h-3.5 w-3.5" />
         </Link>
       )}

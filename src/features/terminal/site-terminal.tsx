@@ -41,9 +41,27 @@ function loadHistory(): string[] {
   }
 }
 
-export function SiteTerminal() {
-  const pathname = usePathname() ?? "/";
+/** In-page links on the current page change the hash (so listeners react); others use the router. */
+function useNavigate() {
   const router = useRouter();
+  const pathname = usePathname() ?? "/";
+  return useCallback(
+    (href: string) => {
+      const [path, hash] = href.split("#");
+      if (hash !== undefined && (path === "" || path === pathname)) {
+        window.location.hash = hash;
+        return;
+      }
+      router.push(href);
+    },
+    [pathname, router],
+  );
+}
+
+/** The command line pinned to the bottom of every public page; `actions` render on its right. */
+export function SiteTerminal({ actions }: Readonly<{ actions?: React.ReactNode }>) {
+  const pathname = usePathname() ?? "/";
+  const navigate = useNavigate();
   const { theme, setTheme } = useTheme();
   const { user } = useAuth();
 
@@ -119,7 +137,7 @@ export function SiteTerminal() {
         theme,
         startedAt: startedAt.current,
         history: nextHistory,
-        navigate: (href) => router.push(href),
+        navigate,
         setTheme,
         clear: () => {
           cleared = true;
@@ -143,7 +161,7 @@ export function SiteTerminal() {
         setBusy(false);
       }
     },
-    [history, pathname, prompt, router, setTheme, theme, user],
+    [history, navigate, pathname, prompt, setTheme, theme, user],
   );
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -212,7 +230,7 @@ export function SiteTerminal() {
         </div>
       )}
       {hint.length > 0 && <p className="px-4 pb-1 text-muted-foreground sm:px-6">{hint.join("   ")}</p>}
-      <div className="flex h-10 items-center gap-2 px-4 sm:px-6">
+      <div className="flex h-11 items-center gap-2 px-4 sm:px-6">
         <TerminalSquare className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         <label htmlFor="site-terminal" className="hidden shrink-0 text-live sm:inline">
           {prompt}
@@ -241,6 +259,7 @@ export function SiteTerminal() {
             <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", !open && "rotate-180")} />
           </button>
         )}
+        {actions && <div className="flex shrink-0 items-center gap-0.5 border-l border-border pl-2 font-sans">{actions}</div>}
       </div>
     </div>
   );
