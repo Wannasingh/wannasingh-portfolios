@@ -5,12 +5,17 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/features/auth/auth-context";
 import type { Role } from "@/lib/api/types";
 import { LoadingState } from "@/components/ui/states";
+import { SkeletonPage } from "@/components/ui/skeletons";
 
-/** Renders children only for a signed-in account with `role` (admins pass "user" too). */
+/**
+ * Renders children only for a signed-in account with `role` (admins pass "user" too).
+ * `fallback` is the skeleton shown while the session is checked (defaults to a page shape).
+ */
 export function RequireRole({
   role,
   children,
-}: Readonly<{ role: Role; children: React.ReactNode }>) {
+  fallback,
+}: Readonly<{ role: Role; children: React.ReactNode; fallback?: React.ReactNode }>) {
   const { status, hasRole } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -22,7 +27,7 @@ export function RequireRole({
     else if (status === "authenticated" && !allowed) router.replace("/");
   }, [status, allowed, router, pathname]);
 
-  if (!allowed) return <LoadingState />;
+  if (!allowed) return <LoadingState label="Checking your session">{fallback ?? <SkeletonPage />}</LoadingState>;
   return <>{children}</>;
 }
 
@@ -30,7 +35,8 @@ export function RequireRole({
 export function GuestOnly({
   next = "/account",
   children,
-}: Readonly<{ next?: string; children: React.ReactNode }>) {
+  fallback,
+}: Readonly<{ next?: string; children: React.ReactNode; fallback?: React.ReactNode }>) {
   const { status } = useAuth();
   const router = useRouter();
 
@@ -38,6 +44,6 @@ export function GuestOnly({
     if (status === "authenticated") router.replace(next);
   }, [status, router, next]);
 
-  if (status === "loading") return <LoadingState />;
+  if (status === "loading") return <LoadingState label="Checking your session">{fallback ?? <SkeletonPage />}</LoadingState>;
   return <>{children}</>;
 }

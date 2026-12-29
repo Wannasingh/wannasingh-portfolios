@@ -24,6 +24,7 @@ import {
   LineTextarea,
 } from "@/components/ui/field";
 import { ErrorState, LoadingState } from "@/components/ui/states";
+import { PostEditorSkeleton } from "@/features/blog/admin/post-editor-skeleton";
 import { Kbd } from "@/components/ui/kbd";
 import {
   toFormErrors,
@@ -83,7 +84,11 @@ export default function PostEditorPage({
   return (
     <PageColumn className="max-w-4xl">
       <BackLink href="/admin/blog">cd ../posts</BackLink>
-      {loaded.status === "loading" && <LoadingState label="opening editor" />}
+      {loaded.status === "loading" && (
+        <LoadingState label="Loading editor">
+          <PostEditorSkeleton />
+        </LoadingState>
+      )}
       {loaded.status === "error" && (
         <div className="pt-16">
           <ErrorState error={loaded.error} onRetry={loaded.reload} />

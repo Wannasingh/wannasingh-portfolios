@@ -9,6 +9,7 @@ import { BackLink } from "@/components/ui/back-link";
 import { PageColumn } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { UserProfileSkeleton } from "@/features/profile/user-profile-skeleton";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAsync } from "@/hooks/use-async";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -23,7 +24,11 @@ export default function UserProfilePage({ username }: Readonly<{ username: strin
   return (
     <PageColumn className="max-w-3xl">
       <BackLink href="/blog">cd ../blog</BackLink>
-      {profile.status === "loading" && <LoadingState label={`finger ${username}`} />}
+      {profile.status === "loading" && (
+        <LoadingState label="Loading profile">
+          <UserProfileSkeleton />
+        </LoadingState>
+      )}
       {profile.status === "error" &&
         (profile.error instanceof ApiError && profile.error.status === 404 ? (
           <EmptyState className="pt-16" title="No such person." hint="The link may be wrong." />

@@ -29,6 +29,7 @@ import {
 } from "@/features/auth/form-errors";
 import { authApi, profileApi } from "@/lib/api/endpoints";
 import type { CurrentUser } from "@/lib/api/types";
+import { AccountSkeleton } from "@/features/auth/account-skeleton";
 
 /** Submit state shared by the account forms. */
 function useFormSubmit() {
@@ -309,7 +310,7 @@ function AccountContent({ user }: Readonly<{ user: CurrentUser }>) {
 export function AccountPage() {
   const { user } = useAuth();
   return (
-    <RequireRole role="user">
+    <RequireRole role="user" fallback={<AccountSkeleton />}>
       {user && <AccountContent user={user} />}
     </RequireRole>
   );

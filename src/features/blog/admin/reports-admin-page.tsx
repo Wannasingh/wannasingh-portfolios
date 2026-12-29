@@ -11,6 +11,7 @@ import { PageColumn, PageHeader } from "@/components/layout/page";
 import { BackLink } from "@/components/ui/back-link";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { Skeleton } from "@/components/ui/skeleton";
 import { TagFilter } from "@/components/ui/tag-filter";
 import { useAsync } from "@/hooks/use-async";
 import { errorMessage } from "@/lib/api/client";
@@ -57,7 +58,28 @@ export default function ReportsAdminPage() {
           onChange={setStatus}
         />
       </div>
-      {reports.status === "loading" && <LoadingState label="tail reports" />}
+      {reports.status === "loading" && (
+        <LoadingState label="Loading reports">
+          <Skeleton className="mb-2 h-2.5 w-16" />
+          <ul className="divide-y divide-dashed divide-border border-y border-dashed border-border">
+            {Array.from({ length: 3 }, (_, i) => (
+              <li key={i} className="py-4">
+                <div className="flex gap-2">
+                  <Skeleton className="h-2.5 w-20" />
+                  <Skeleton className="h-2.5 w-28" />
+                </div>
+                <Skeleton className="mt-3 h-4 w-3/4" />
+                <Skeleton className="mt-2 h-12 w-full rounded-sm" />
+                <div className="mt-3 flex gap-4">
+                  <Skeleton className="h-3 w-14" />
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-3 w-20" />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </LoadingState>
+      )}
       {reports.status === "error" && (
         <ErrorState error={reports.error} onRetry={reports.reload} />
       )}

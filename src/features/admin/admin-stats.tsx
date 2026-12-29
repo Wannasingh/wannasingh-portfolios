@@ -4,6 +4,8 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { FolderGit2, Code2, Briefcase, Layers } from "lucide-react";
 import { useEffect, useState } from "react";
 import { db } from '@/app/lib/api-client';
+import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingState } from "@/components/ui/states";
 
 export function AdminStats() {
     const [counts, setCounts] = useState({
@@ -64,9 +66,21 @@ export function AdminStats() {
     ];
 
     if (loading) {
-        return <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
-            {[1,2,3,4].map(i => <div key={i} className="h-32 bg-muted rounded-xl"></div>)}
-        </div>
+        return (
+            <LoadingState label="Loading stats" className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+                {[1, 2, 3, 4].map((i) => (
+                    <Card key={i}>
+                        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                            <Skeleton className="h-4 w-24" />
+                            <Skeleton className="h-8 w-8 rounded-lg" />
+                        </CardHeader>
+                        <CardContent>
+                            <Skeleton className="h-8 w-16" />
+                        </CardContent>
+                    </Card>
+                ))}
+            </LoadingState>
+        )
     }
 
     return (

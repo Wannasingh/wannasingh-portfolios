@@ -6,11 +6,21 @@ import { ApiError } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export function LoadingState({ label = "Loading", className }: Readonly<{ label?: string; className?: string }>) {
+/**
+ * Wraps a skeleton while data loads: one polite status for screen readers (the skeleton
+ * itself is hidden from them), and aria-busy so assistive tech waits for the content.
+ * Always pass a skeleton shaped like the real content; never a bare "Loading…" line.
+ */
+export function LoadingState({
+  label = "Loading",
+  children,
+  className,
+}: Readonly<{ label?: string; children: React.ReactNode; className?: string }>) {
   return (
-    <div className={cn("flex min-h-[40vh] items-center justify-center font-mono text-[12px] text-muted-foreground", className)}>
-      {label}
-      <span className="cursor-blink">_</span>
+    <div role="status" aria-busy="true" aria-live="polite" className={className}>
+      <span className="sr-only">{label}</span>
+      {/* display: contents, so a grid or flex className here lays out the skeleton itself */}
+      <div aria-hidden="true" className="contents">{children}</div>
     </div>
   );
 }

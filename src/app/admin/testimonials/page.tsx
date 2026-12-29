@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import Link from "next/link";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
 
 interface Testimonial {
     id: string;
@@ -66,7 +68,13 @@ export default function AdminTestimonialsPage() {
         fetchTestimonials();
     }
 
-    if (loading) return <div className="min-h-screen flex items-center justify-center font-mono">กำลังโหลด...</div>;
+    if (loading) {
+        return (
+            <LoadingState label="Loading">
+                <AdminPageSkeleton variant="list" />
+            </LoadingState>
+        );
+    }
 
     return (
         <div className="min-h-screen bg-gray-50 font-mono">

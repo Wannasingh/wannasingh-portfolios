@@ -20,6 +20,7 @@ import { useAuth } from "@/features/auth/auth-context";
 import { messageApi } from "@/lib/api/endpoints";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { IconLink } from "@/components/layout/icon-button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 const UNREAD_POLL_MS = 30_000;
 
@@ -57,7 +58,7 @@ export function AccountMenu({
   const unread = useUnreadMessages(status === "authenticated");
 
   if (status === "loading")
-    return <span className="h-7 w-7 animate-pulse rounded-full bg-muted" />;
+    return <Skeleton aria-label="Loading account" role="status" className="h-7 w-7 rounded-full" />;
 
   if (!user) {
     return (

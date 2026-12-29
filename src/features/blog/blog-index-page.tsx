@@ -5,9 +5,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
-import { PageColumn, PageHeader } from "@/components/layout/page";
+import { PageColumn } from "@/components/layout/page";
+import { BlogIndexHeader } from "@/features/blog/blog-index-header";
 import { LineInput } from "@/components/ui/field";
-import { EmptyState, ErrorState } from "@/components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { TagFilter } from "@/components/ui/tag-filter";
 import { useAsync } from "@/hooks/use-async";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
@@ -69,11 +70,7 @@ export default function BlogIndexPage() {
 
   return (
     <PageColumn className="max-w-3xl">
-      <PageHeader
-        label="Blog"
-        title="Notes from the data layer"
-        subtitle="Things I learn while building products and keeping their databases alive — schema design, Galera, Rust, and the infrastructure in between."
-      />
+      <BlogIndexHeader />
 
       {feed.sample && (
         <p className="-mt-8 mb-8 font-mono text-[11px] text-muted-foreground">
@@ -83,7 +80,11 @@ export default function BlogIndexPage() {
 
       {!filtered && (
         <section aria-label="Featured posts" className="mb-14">
-          {featured.status === "loading" && <PostHeroSkeleton />}
+          {featured.status === "loading" && (
+            <LoadingState label="Loading featured posts">
+              <PostHeroSkeleton />
+            </LoadingState>
+          )}
           <FeaturedCarousel posts={slides} />
         </section>
       )}
