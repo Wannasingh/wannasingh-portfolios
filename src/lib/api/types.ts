@@ -1,0 +1,148 @@
+// PF-19: /api/v1 contract shared by the Next.js frontend and the Rust backend (PF-18).
+// JSON is snake_case on the wire; timestamps are ISO-8601 UTC strings.
+
+export type Role = "user" | "admin";
+
+/** The signed-in account, returned by /auth/me, /auth/login and profile updates. */
+export interface CurrentUser {
+  id: string;
+  username: string;
+  email: string;
+  name: string;
+  role: Role;
+  profile_pic: string | null;
+  bio: string | null;
+}
+
+/** What anyone may see about an account. */
+export interface PublicProfile {
+  id: string;
+  username: string;
+  name: string;
+  profile_pic: string | null;
+  bio: string | null;
+  role: Role;
+}
+
+export type AuthorRef = Pick<PublicProfile, "id" | "name" | "username" | "profile_pic">;
+
+export interface RegisterRequest {
+  name: string;
+  username: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface ChangePasswordRequest {
+  current_password: string;
+  new_password: string;
+}
+
+export interface UpdateProfileRequest {
+  name: string;
+  username: string;
+  bio: string | null;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+}
+
+export type PostStatus = "draft" | "published";
+
+export interface PostSummary {
+  id: number;
+  title: string;
+  image: string | null;
+  description: string | null;
+  category: Category | null;
+  author: AuthorRef;
+  published_at: string;
+}
+
+export interface PostDetail extends PostSummary {
+  content: string;
+  like_count: number;
+  liked_by_me: boolean;
+}
+
+export interface AdminPost extends PostSummary {
+  status: PostStatus;
+  content: string;
+  updated_at: string | null;
+}
+
+export interface UpsertPostRequest {
+  title: string;
+  image: string | null;
+  category_id: number | null;
+  description: string | null;
+  content: string;
+  status: PostStatus;
+}
+
+export interface Page<T> {
+  items: T[];
+  page: number;
+  total_pages: number;
+  total: number;
+}
+
+export interface LikeState {
+  like_count: number;
+  liked_by_me: boolean;
+}
+
+export interface Comment {
+  id: number;
+  text: string;
+  created_at: string;
+  author: AuthorRef;
+}
+
+export type NotificationType = "comment" | "like";
+
+export interface Notification {
+  id: number;
+  type: NotificationType;
+  content: string | null;
+  is_read: boolean;
+  created_at: string;
+  actor: AuthorRef;
+  post: { id: number; title: string } | null;
+}
+
+export interface Conversation {
+  user: AuthorRef;
+  last_message: string;
+  last_at: string;
+  unread: number;
+}
+
+export interface Message {
+  id: number;
+  sender_id: string;
+  receiver_id: string;
+  message: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface Count {
+  count: number;
+}
+
+export interface UploadResult {
+  url: string;
+}
+
+/** Error body for every non-2xx response. */
+export interface ApiErrorBody {
+  error: { code: string; message: string; fields?: Record<string, string> };
+}

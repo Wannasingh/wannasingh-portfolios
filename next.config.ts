@@ -42,7 +42,13 @@ const nextConfig: NextConfig = {
     optimizeCss: true,
   },
   async rewrites() {
+    // PF-18: the Rust backend serves /api/v1 (BACKEND_URL comes from Infisical; dev default below).
+    const backend = (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
     return [
+      {
+        source: "/api/v1/:path*",
+        destination: `${backend}/api/v1/:path*`,
+      },
       {
         source: "/media-assets/:path*",
         destination: "https://media.wannasingh.dev/:path*",

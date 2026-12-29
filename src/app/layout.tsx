@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
-import { Courier_Prime } from "next/font/google";
+import { Inter, JetBrains_Mono } from "next/font/google";
 import "@/app/globals.css";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/components/theme-provider";
 import ClientLayout from "@/components/client-layout";
 
-const courierPrime = Courier_Prime({ 
+const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "700"],
-  variable: "--font-courier-prime",
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const mono = JetBrains_Mono({
+  subsets: ["latin"],
+  variable: "--font-mono",
+  display: "swap",
 });
 
 import { db } from '@/app/lib/api-client';
@@ -55,11 +61,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${courierPrime.className} ${courierPrime.variable} min-h-screen bg-background text-foreground select-none`}>
+      <body className={`${inter.className} ${inter.variable} ${mono.variable} min-h-screen bg-background text-foreground antialiased`}>
         <ThemeProvider
             attribute="class"
             defaultTheme="dark"
-            enableSystem
+            forcedTheme="dark"
             disableTransitionOnChange
           >
           <ClientLayout>

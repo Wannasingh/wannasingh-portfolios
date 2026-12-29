@@ -1,170 +1,103 @@
 "use client";
+
 import Link from "next/link";
-import { FaGithub, FaLinkedin, FaXTwitter } from "react-icons/fa6";
 import { useEffect, useState } from "react";
 import { db } from "@/app/lib/api-client";
+import { LiveClock } from "@/components/live-clock";
 
+interface Socials {
+  github: string;
+  linkedin: string;
+  twitter: string;
+  email: string;
+}
+
+const DEFAULT_SOCIALS: Socials = {
+  github: "https://github.com/wannasingh",
+  linkedin: "https://linkedin.com/in/wannasingh",
+  twitter: "",
+  email: "wannasingh.khan@gmail.com",
+};
+
+/** PF-15 redesign: a dashed rule, three quiet columns, then the clock line. */
 export default function Footer() {
-  const [socials, setSocials] = useState({
-    github: "https://github.com",
-    linkedin: "https://linkedin.com",
-    twitter: "",
-    email: "wannasingh.khan@gmail.com",
-  });
+  const [socials, setSocials] = useState<Socials>(DEFAULT_SOCIALS);
 
   useEffect(() => {
     db.from("profile")
       .select("github_link, linkedin_link, twitter_link, email")
       .single()
       .then(({ data }) => {
-        if (data) {
-          setSocials({
-            github: data.github_link || "https://github.com",
-            linkedin: data.linkedin_link || "https://linkedin.com",
-            twitter: data.twitter_link || "",
-            email: data.email || "wannasingh.khan@gmail.com",
-          });
-        }
-      });
+        if (!data) return;
+        setSocials({
+          github: data.github_link || DEFAULT_SOCIALS.github,
+          linkedin: data.linkedin_link || DEFAULT_SOCIALS.linkedin,
+          twitter: data.twitter_link || "",
+          email: data.email || DEFAULT_SOCIALS.email,
+        });
+      })
+      .catch(() => undefined);
   }, []);
 
-  const navLinks = [
-    { name: "Home", href: "/" },
-    { name: "About", href: "/about" },
-    { name: "Portfolio", href: "/portfolio" },
-    { name: "Contact", href: "/hire-me" },
+  const links = [
+    { name: "GitHub", href: socials.github },
+    { name: "LinkedIn", href: socials.linkedin },
+    ...(socials.twitter ? [{ name: "X", href: socials.twitter }] : []),
+    { name: "Email", href: `mailto:${socials.email}` },
   ];
 
   return (
-    <footer className="border-t border-border bg-transparent font-mono">
-      {/* ── Signature "merci!" Section ── */}
-      <div className="border-b border-border/80 py-20 bg-transparent">
-        <div className="container mx-auto px-6 max-w-6xl flex flex-col md:flex-row items-start md:items-end justify-between gap-12">
-          {/* Contact Details (Left) */}
-          <div className="space-y-1.5 text-xs sm:text-sm text-primary dark:text-primary leading-tight">
-            {socials.email && (
-              <div>
-                <a href={`mailto:${socials.email}`} className="hover:underline">
-                  {socials.email}
-                </a>
-              </div>
-            )}
-            <div>
-              <span className="text-muted-foreground">+66 8X XXX XXXX (Bangkok, TH)</span>
-            </div>
-            {socials.github && (
-              <div>
+    <footer className="mx-auto max-w-2xl px-6 pb-16 text-[13px]">
+      <div className="rule-dashed grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)_6.5rem] gap-4 py-10">
+        <div>
+          <p className="mb-2 text-foreground">Site</p>
+          <ul className="space-y-0.5 text-muted-foreground">
+            {[
+              { name: "Work", href: "/portfolio" },
+              { name: "Blog", href: "/blog" },
+              { name: "About", href: "/about" },
+            ].map((l) => (
+              <li key={l.href}>
+                <Link href={l.href} className="hover:text-foreground">
+                  {l.name}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <p className="mb-2 text-foreground">Now</p>
+          <ul className="space-y-0.5 text-muted-foreground">
+            <li>Rust · MariaDB Galera</li>
+            <li>Writing on the blog</li>
+            <li>
+              <Link href="/hire-me" className="hover:text-foreground">
+                Open to work
+              </Link>
+            </li>
+          </ul>
+        </div>
+        <div className="text-right">
+          <p className="mb-2 text-foreground">Links</p>
+          <ul className="space-y-0.5 text-muted-foreground">
+            {links.map((l) => (
+              <li key={l.name}>
                 <a
-                  href={socials.github}
-                  target="_blank"
+                  href={l.href}
+                  target={l.href.startsWith("http") ? "_blank" : undefined}
                   rel="noopener noreferrer"
-                  className="hover:underline"
+                  className="hover:text-foreground"
                 >
-                  {socials.github.replace("https://", "")}
+                  {l.name}
                 </a>
-              </div>
-            )}
-            {socials.linkedin && (
-              <div>
-                <a
-                  href={socials.linkedin}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:underline"
-                >
-                  {socials.linkedin.replace("https://", "")}
-                </a>
-              </div>
-            )}
-            {socials.twitter && (
-              <div>
-                <a
-                  href={socials.twitter}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:underline"
-                >
-                  {socials.twitter.replace("https://", "")}
-                </a>
-              </div>
-            )}
-          </div>
-
-          {/* Large Blurred "merci!" (Right) */}
-          <div className="select-none text-right">
-            <h2 className="text-7xl sm:text-8xl md:text-9xl font-bold tracking-tighter leading-none blurred-text cursor-default">
-              merci!
-            </h2>
-          </div>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
-
-      {/* ── Standard Footer Links ── */}
-      <div className="container mx-auto px-6 max-w-6xl py-12">
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-8 mb-8">
-          {/* Brand */}
-          <div className="flex items-center gap-2.5">
-            <div className="w-6 h-6 border border-primary flex items-center justify-center bg-primary/5">
-              <span className="text-primary font-bold text-xs">W</span>
-            </div>
-            <span className="font-semibold text-xs tracking-wider uppercase text-muted-foreground">
-              wannasingh<span className="text-primary">.dev</span>
-            </span>
-          </div>
-
-          {/* Nav */}
-          <nav className="flex flex-wrap gap-x-6 gap-y-2">
-            {navLinks.map((link) => (
-              <Link
-                key={link.name}
-                href={link.href}
-                className="text-[10px] uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
-              >
-                {link.name}
-              </Link>
-            ))}
-          </nav>
-
-          {/* Social */}
-          <div className="flex gap-2">
-            <Link
-              href={socials.github}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 border border-border text-muted-foreground hover:text-foreground hover:border-primary/45 transition-colors"
-            >
-              <FaGithub className="h-3.5 w-3.5" />
-            </Link>
-            <Link
-              href={socials.linkedin}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 border border-border text-muted-foreground hover:text-foreground hover:border-primary/45 transition-colors"
-            >
-              <FaLinkedin className="h-3.5 w-3.5" />
-            </Link>
-            {socials.twitter && (
-              <Link
-                href={socials.twitter}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="p-2 border border-border text-muted-foreground hover:text-foreground hover:border-primary/45 transition-colors"
-              >
-                <FaXTwitter className="h-3.5 w-3.5" />
-              </Link>
-            )}
-          </div>
-        </div>
-
-        {/* Bottom */}
-        <div className="pt-6 border-t border-border/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-          <p className="text-[10px] tracking-wider text-muted-foreground">
-            &copy; {new Date().getFullYear()} Wannasingh. All rights reserved.
-          </p>
-          <p className="text-[10px] tracking-wider text-muted-foreground">
-            Built with Next.js · Typewriter Theme
-          </p>
-        </div>
+      <div className="rule-dashed flex items-center justify-between pt-8 text-muted-foreground">
+        <LiveClock />
+        <span>Updated – {new Date().toLocaleDateString("en-GB", { month: "short", year: "numeric" })} ©</span>
       </div>
     </footer>
   );
