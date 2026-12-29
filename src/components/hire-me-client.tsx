@@ -1,186 +1,195 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { ProfileHeader } from "@/components/ProfileHeader";
-import { Mail, FileText, Send, Loader2 } from "lucide-react";
-import { FaGithub, FaLinkedin } from "react-icons/fa6";
-import { motion } from "framer-motion";
+// PF-21: Contact — one sentence, a plain form with underlined fields, and the
+// availability list. Links and response time go in the sidebar.
+
+import { useEffect, useState } from "react";
+import { ArrowRight, FileText } from "lucide-react";
 import { sendEmail } from "@/lib/email";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea"; 
-import { Button } from "@/components/ui/button";
-import { db, Availability, Profile } from '@/app/lib/api-client';
+import { db, type Availability, type Profile } from "@/app/lib/api-client";
+import { Section, Row } from "@/components/home/section";
+import { SidebarPanel } from "@/components/shell/sidebar-panel";
+import { FactList, PageColumn, PageHeader, PageLoading } from "@/components/pages/page-header";
+import { cn } from "@/lib/utils";
+
+const FALLBACK_EMAIL = "wannasingh.khan@gmail.com";
+
+interface FormState {
+  name: string;
+  email: string;
+  message: string;
+  isResumeRequest: boolean;
+}
+
+const EMPTY: FormState = { name: "", email: "", message: "", isResumeRequest: false };
+
+const fieldClass =
+  "w-full border-0 border-b border-border bg-transparent px-0 py-2 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/60 focus:border-foreground";
+
+function Field({ label, htmlFor, children }: Readonly<{ label: string; htmlFor: string; children: React.ReactNode }>) {
+  return (
+    <div className="grid gap-1 sm:grid-cols-[6.5rem_1fr] sm:items-baseline sm:gap-4">
+      <label htmlFor={htmlFor} className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+        {label}
+      </label>
+      {children}
+    </div>
+  );
+}
 
 export default function HireMeClient() {
-  const [formData, setFormData] = useState({
-    name: "",
-    email: "",
-    message: "",
-    isResumeRequest: false,
-  });
-
+  const [form, setForm] = useState<FormState>(EMPTY);
   const [availability, setAvailability] = useState<Availability[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    async function fetchData() {
+    let cancelled = false;
+    (async () => {
+      try {
         const [availResult, profileResult] = await Promise.all([
-             db.from('availability').select('*').order('display_order', { ascending: true }),
-             db.from('profile').select('*').single()
-         ]);
-        
-        if (availResult.data) setAvailability(availResult.data);
-        if (profileResult.data) setProfile(profileResult.data);
-        setLoading(false);
-    }
-    fetchData();
+          db.from("availability").select("*").order("display_order", { ascending: true }),
+          db.from("profile").select("*").single(),
+        ]);
+        if (cancelled) return;
+        if (availResult.data) setAvailability(availResult.data as Availability[]);
+        if (profileResult.data) setProfile(profileResult.data as Profile);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const email = profile?.email || FALLBACK_EMAIL;
+
+  const onChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
+
+  const onSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    await sendEmail(formData, () =>
-      setFormData({ name: "", email: "", message: "", isResumeRequest: false })
-    );
+    setSending(true);
+    try {
+      await sendEmail(form, () => setForm(EMPTY));
+    } catch {
+      /* sendEmail already shows the error toast */
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleChange = (
-    e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
-  ) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
-  };
-
-  if (loading) {
-      return (
-          <div className="min-h-screen bg-background pt-32 pb-20 flex justify-center items-center">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
-      );
-  }
+  if (loading) return <PageLoading />;
 
   return (
-    <div className="min-h-screen bg-background pt-32 pb-20 text-[#191919] dark:text-foreground">
-      <div className="container mx-auto px-4 md:px-6 max-w-5xl">
-        <ProfileHeader
-          pageType="hire-me"
-          title="Let's Build Something Scalable"
-          description={profile?.bio_short || "Ready to bring database-level optimization to your full-stack project? I'm currently available for freelance and full-time opportunities."}
-          avatarUrl={profile?.avatar_url}
-          primaryButton={{ text: "Email Me", href: `mailto:${profile?.email || 'wannasingh.khan@gmail.com'}` }}
-          secondaryButton={{ text: "View Portfolio", href: "/portfolio" }}
-        />
+    <>
+      <SidebarPanel>
+        <div className="space-y-6 border-t border-sidebar-border pt-6">
+          <p className="flex items-center gap-1.5 text-muted-foreground">
+            <span className="relative flex h-1.5 w-1.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-live opacity-60" />
+              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-live" />
+            </span>
+            Available for work
+          </p>
+          <FactList
+            items={[
+              ["Reply", "within 24 hours"],
+              ["Timezone", "ICT · UTC+7"],
+              ["Email", <a key="e" href={`mailto:${email}`} className="hover:underline">{email}</a>],
+              ...(profile?.github_link
+                ? [["GitHub", <a key="g" href={profile.github_link} target="_blank" rel="noopener noreferrer" className="hover:underline">github</a>] as [string, React.ReactNode]]
+                : []),
+              ...(profile?.linkedin_link
+                ? [["LinkedIn", <a key="l" href={profile.linkedin_link} target="_blank" rel="noopener noreferrer" className="hover:underline">linkedin</a>] as [string, React.ReactNode]]
+                : []),
+            ]}
+          />
+        </div>
+      </SidebarPanel>
 
-        <div className="grid md:grid-cols-[1fr_2fr] gap-12 mt-12">
-          {/* Contact Information & Context */}
-          <div className="space-y-8">
-            <div className="space-y-4">
-              <h3 className="text-xl font-bold font-serif-elegant">Connect & Profile</h3>
-              <div className="flex flex-col gap-3 font-mono text-xs">
-                 <a href={`mailto:${profile?.email || 'wannasingh.khan@gmail.com'}`} className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors">
-                    <Mail className="h-4 w-4" /> {profile?.email || 'wannasingh.khan@gmail.com'}
-                 </a>
-                 {profile?.github_link && (
-                    <a href={profile.github_link} target="_blank" className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors">
-                        <FaGithub className="h-4 w-4" /> {"// GITHUB PROFILE"}
-                    </a>
-                 )}
-                 {profile?.linkedin_link && (
-                    <a href={profile.linkedin_link} target="_blank" className="flex items-center gap-2 text-muted-foreground hover:text-primary transition-colors">
-                        <FaLinkedin className="h-4 w-4" /> {"// LINKEDIN PROFILE"}
-                    </a>
-                 )}
+      <PageColumn>
+        <PageHeader
+          label="Contact"
+          title={
+            <>
+              Have a product to build or a database that needs care? Write to me below, or at{" "}
+              <a href={`mailto:${email}`} className="link-underline">
+                {email}
+              </a>
+              .
+            </>
+          }
+        >
+          {profile?.bio_short || "Open to freelance and full-time roles."}
+        </PageHeader>
+
+        <section className="rule-dashed py-12">
+          <p className="mb-6 text-foreground">Send a message</p>
+          <form onSubmit={onSubmit} className="space-y-5">
+            <Field label="Name" htmlFor="name">
+              <input id="name" name="name" value={form.name} onChange={onChange} required placeholder="Your name" className={fieldClass} />
+            </Field>
+            <Field label="Email" htmlFor="email">
+              <input
+                id="email"
+                name="email"
+                type="email"
+                value={form.email}
+                onChange={onChange}
+                required
+                placeholder="you@company.com"
+                className={fieldClass}
+              />
+            </Field>
+            <Field label="Message" htmlFor="message">
+              <textarea
+                id="message"
+                name="message"
+                rows={5}
+                value={form.message}
+                onChange={onChange}
+                required
+                placeholder="What are you working on?"
+                className={cn(fieldClass, "resize-y")}
+              />
+            </Field>
+            <div className="grid gap-4 pt-2 sm:grid-cols-[6.5rem_1fr]">
+              <span />
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <label className="flex cursor-pointer select-none items-center gap-2 text-muted-foreground">
+                  <input
+                    type="checkbox"
+                    checked={form.isResumeRequest}
+                    onChange={(e) => setForm((f) => ({ ...f, isResumeRequest: e.target.checked }))}
+                    className="h-3.5 w-3.5 accent-foreground"
+                  />
+                  Send me your résumé
+                </label>
+                <button
+                  type="submit"
+                  disabled={sending}
+                  className="inline-flex items-center gap-1.5 rounded-sm bg-foreground px-3 py-1.5 text-[13px] text-background transition-opacity hover:opacity-90 disabled:opacity-50"
+                >
+                  {form.isResumeRequest ? <FileText className="h-3.5 w-3.5" /> : null}
+                  {sending ? "Sending…" : form.isResumeRequest ? "Request résumé" : "Send"}
+                  {!form.isResumeRequest && <ArrowRight className="h-3.5 w-3.5" />}
+                </button>
               </div>
             </div>
+          </form>
+        </section>
 
-            <div className="space-y-4">
-               <h3 className="text-xl font-bold font-serif-elegant">Availability</h3>
-               <p className="text-sm text-[#696969] dark:text-muted-foreground leading-relaxed">
-                  I typically respond within 24 hours. I am open to discussing:
-               </p>
-               <ul className="font-handwriting text-lg text-[#696969] dark:text-muted-foreground space-y-1.5 list-none">
-                  {availability.map((item, index) => (
-                      <li key={item.id || index} className="flex items-center gap-2">
-                        <span className="w-1.5 h-1.5 bg-primary rounded-none" />
-                        {item.item_text}
-                      </li>
-                  ))}
-               </ul>
-            </div>
-          </div>
-
-          {/* Contact Form */}
-          <motion.div
-             initial={{ opacity: 0, x: 20 }}
-             animate={{ opacity: 1, x: 0 }}
-             transition={{ duration: 0.5, delay: 0.2 }}
-          >
-            <div className="p-6 md:p-8 bg-white dark:bg-card hand-drawn-border-1">
-               <h2 className="text-2xl font-bold mb-6 font-serif-elegant">Send a Message</h2>
-               <form onSubmit={handleSubmit} className="space-y-5">
-                  <div className="space-y-2">
-                     <label htmlFor="name" className="text-sm font-semibold">Name</label>
-                     <Input
-                       id="name"
-                       name="name"
-                       placeholder="Your name"
-                       value={formData.name}
-                       onChange={handleChange}
-                       required
-                       className="bg-background rounded-none border-border"
-                     />
-                  </div>
-                  <div className="space-y-2">
-                     <label htmlFor="email" className="text-sm font-semibold">Email</label>
-                     <Input
-                       type="email"
-                       id="email"
-                       name="email"
-                       placeholder="you@company.com"
-                       value={formData.email}
-                       onChange={handleChange}
-                       required
-                       className="bg-background rounded-none border-border"
-                     />
-                  </div>
-                  <div className="space-y-2">
-                     <label htmlFor="message" className="text-sm font-semibold">Message</label>
-                     <Textarea
-                       id="message"
-                       name="message"
-                       placeholder="Tell me about your project or role..."
-                       value={formData.message}
-                       onChange={handleChange}
-                       rows={5}
-                       required
-                       className="bg-background rounded-none border-border"
-                     />
-                  </div>
-                  
-                  <div className="flex items-center space-x-2 pt-2">
-                    <input
-                      type="checkbox"
-                      id="resumeRequest"
-                      className="h-4 w-4 rounded-none border-gray-300 text-primary focus:ring-primary"
-                      checked={formData.isResumeRequest}
-                      onChange={(e) => setFormData({ ...formData, isResumeRequest: e.target.checked })}
-                    />
-                    <label
-                      htmlFor="resumeRequest"
-                      className="text-xs text-muted-foreground cursor-pointer select-none font-mono"
-                    >
-                      I would like to request a copy of your resume
-                    </label>
-                  </div>
-
-                  <Button type="submit" className="w-full gap-2 rounded-none bg-primary text-primary-foreground font-mono font-bold text-xs uppercase tracking-wider hover:bg-primary/95 transition-all">
-                    {formData.isResumeRequest ? <FileText className="h-4 w-4" /> : <Send className="h-4 w-4" />}
-                    {formData.isResumeRequest ? "Request Resume" : "Send Message"}
-                  </Button>
-               </form>
-            </div>
-          </motion.div>
-        </div>
-      </div>
-    </div>
+        {availability.length > 0 && (
+          <Section columns={["Open to", "", ""]}>
+            {availability.map((item, i) => (
+              <Row key={item.id || i} cells={[item.item_text, "", String(i + 1).padStart(2, "0")]} />
+            ))}
+          </Section>
+        )}
+      </PageColumn>
+    </>
   );
 }

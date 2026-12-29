@@ -6,7 +6,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, FolderGit2, Home, Mail, TerminalSquare, UserRound } from "lucide-react";
+import { BookOpen, FolderGit2, Home, Mail, PanelLeft, TerminalSquare, UserRound } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -17,6 +17,7 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { SidebarSlot } from "@/components/shell/sidebar-panel";
@@ -41,21 +42,34 @@ export function crumbFor(pathname: string): string {
 
 export function SiteSidebar() {
   const pathname = usePathname() ?? "/";
-  const { setOpenMobile } = useSidebar();
+  const { setOpenMobile, toggleSidebar, state } = useSidebar();
+  const collapsed = state === "collapsed";
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
   return (
-    <Sidebar className="border-r border-sidebar-border">
-      <SidebarHeader className="px-6 pb-2 pt-6">
-        <Link href="/" onClick={() => setOpenMobile(false)} className="group text-[13px] text-sidebar-foreground">
+    <Sidebar collapsible="icon" className="border-r border-sidebar-border">
+      <SidebarHeader className="flex-row items-center justify-between px-6 pb-2 pt-6 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
+        <Link
+          href="/"
+          onClick={() => setOpenMobile(false)}
+          className="group truncate text-[13px] text-sidebar-foreground group-data-[collapsible=icon]:hidden"
+        >
           <span className="text-muted-foreground transition-colors group-hover:text-sidebar-foreground">wannasingh</span>
           <span className="text-muted-foreground"> / </span>
           <span className="text-sidebar-foreground">{crumbFor(pathname)}</span>
           <span className="cursor-blink font-mono text-muted-foreground">_</span>
         </Link>
+        <button
+          onClick={toggleSidebar}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={`${collapsed ? "Expand" : "Collapse"} (⌘B)`}
+          className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground md:flex"
+        >
+          <PanelLeft className="h-3.5 w-3.5" />
+        </button>
       </SidebarHeader>
 
-      <SidebarContent className="px-3">
+      <SidebarContent className="px-3 group-data-[collapsible=icon]:px-0">
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -63,6 +77,7 @@ export function SiteSidebar() {
                 <SidebarMenuItem key={item.href}>
                   <SidebarMenuButton
                     asChild
+                    tooltip={item.name}
                     isActive={isActive(item.href)}
                     className="h-8 text-[13px] text-muted-foreground data-[active=true]:bg-transparent data-[active=true]:font-normal data-[active=true]:text-sidebar-foreground"
                   >
@@ -79,15 +94,17 @@ export function SiteSidebar() {
         </SidebarGroup>
 
         {/* Page-specific panel (intro, selected item details). */}
-        <SidebarSlot className="px-3 pb-6 pt-4 text-[13px]" />
+        <SidebarSlot className="px-3 pb-6 pt-4 text-[13px] group-data-[collapsible=icon]:hidden" />
       </SidebarContent>
 
-      <SidebarFooter className="gap-4 border-t border-sidebar-border px-6 py-4 text-[12px] text-muted-foreground">
-        <div className="flex items-center justify-between">
-          <ThemeSwitcher />
+      <SidebarFooter className="gap-4 border-t border-sidebar-border px-6 py-4 text-[12px] text-muted-foreground group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-2">
+        <div className="flex items-center justify-between group-data-[collapsible=icon]:justify-center">
+          <div className="group-data-[collapsible=icon]:hidden">
+            <ThemeSwitcher />
+          </div>
           <AccountMenu onNavigate={() => setOpenMobile(false)} />
         </div>
-        <div className="flex items-center justify-between font-mono text-[11px]">
+        <div className="flex items-center justify-between font-mono text-[11px] group-data-[collapsible=icon]:hidden">
           <LiveClock />
           <span className="flex items-center gap-1">
             <TerminalSquare className="h-3 w-3" />
@@ -95,6 +112,7 @@ export function SiteSidebar() {
           </span>
         </div>
       </SidebarFooter>
+      <SidebarRail />
     </Sidebar>
   );
 }
