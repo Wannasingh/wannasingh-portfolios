@@ -15,6 +15,6 @@ if [ -n "${MARIADB_ROOT_PASSWORD:-}" ]; then
 fi
 mariadb -uroot <<SQL
 CREATE USER IF NOT EXISTS 'portfolio_read'@'%' IDENTIFIED BY '${PORTFOLIO_READ_PASSWORD}';
-GRANT SELECT ON \`wannasingh_portfolio\`.* TO 'portfolio_read'@'%';
+GRANT SELECT, EXECUTE ON \`wannasingh_portfolio\`.* TO 'portfolio_read'@'%';
 FLUSH PRIVILEGES;
 SQL

@@ -42,7 +42,7 @@ export default function PostsAdminPage() {
       <PageHeader
         label="admin · blog"
         title="Posts"
-        subtitle="Write, publish and organise the notebook."
+        subtitle="Write, publish, feature and organise posts."
       >
         <Link
           href="/admin/blog/new"
@@ -122,6 +122,7 @@ export default function PostsAdminPage() {
                     {post.status === "draft" && (
                       <Badge variant="notice">draft</Badge>
                     )}
+                    {post.featured && <Badge variant="tag">featured</Badge>}
                   </span>
                   <span className="mt-1 block truncate pl-4 font-mono text-[11px] text-muted-foreground">
                     {post.category?.name ?? "Uncategorised"} ·{" "}

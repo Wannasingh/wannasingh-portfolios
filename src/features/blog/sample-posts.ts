@@ -62,7 +62,7 @@ const raw: Array<[string, string, number, string]> = [
   ],
   [
     "Small notes, kept",
-    "Why this blog looks like a notebook.",
+    "Short notes worth keeping between the long ones.",
     4,
     "2026-10-03",
   ],
@@ -78,6 +78,7 @@ export const SAMPLE_POSTS: PostSummary[] = raw.map(
     category: SAMPLE_CATEGORIES.find((c) => c.id === categoryId) ?? null,
     author,
     published_at: `${date}T09:00:00Z`,
+    featured: i === 0,
     like_count: 0,
     comment_count: 0,
   }),

@@ -2,7 +2,7 @@
 // They run without the reader's cookie (published posts only), except postExists, which
 // forwards the session cookie so an admin can open a draft.
 
-import type { Page, PostDetail, PostSummary } from "@/lib/api/types";
+import type { Feed, PostDetail, PostSummary } from "@/lib/api/types";
 
 function backendUrl(): string {
   return (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(
@@ -26,7 +26,7 @@ async function getJson<T>(path: string, revalidate: number): Promise<T | null> {
 /** Latest published posts, or null when the API is not reachable (the caller shows a placeholder). */
 export async function latestPosts(limit = 5): Promise<PostSummary[] | null> {
   return (
-    (await getJson<Page<PostSummary>>(`/blog/posts?limit=${limit}`, 60))
+    (await getJson<Feed<PostSummary>>(`/blog/posts?limit=${limit}`, 60))
       ?.items ?? null
   );
 }

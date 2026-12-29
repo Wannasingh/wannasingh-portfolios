@@ -1,86 +1,170 @@
 "use client";
 
-// Blog index — posts as stamps on a notebook page; the left panel shows the selected post.
+// PF-23: /blog — the featured post as a hero, then every post as an endless feed
+// (keyset pages from the API, skeletons while loading). Filtering hides the hero.
 
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { ErrorState, LoadingState } from "@/components/ui/states";
-import { SplitLayout } from "@/components/layout/split-layout";
-import { Notebook } from "@/features/blog/notebook";
-import { PostDetails } from "@/features/blog/post-details";
-import { postHref } from "@/features/blog/category-color";
-import { useBlogIndex } from "@/features/blog/use-blog-index";
+import { useEffect, useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { PageColumn, PageHeader } from "@/components/layout/page";
+import { LineInput } from "@/components/ui/field";
+import { EmptyState, ErrorState } from "@/components/ui/states";
+import { TagFilter } from "@/components/ui/tag-filter";
+import { useAsync } from "@/hooks/use-async";
+import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
+import { ApiError } from "@/lib/api/client";
+import { blogApi } from "@/lib/api/endpoints";
+import type { Category, PostSummary } from "@/lib/api/types";
+import { PostFeedItem, PostFeedItemSkeleton } from "@/features/blog/post-feed-item";
+import { PostHero, PostHeroSkeleton } from "@/features/blog/post-hero";
+import { SAMPLE_CATEGORIES, SAMPLE_POSTS } from "@/features/blog/sample-posts";
+import { usePostFeed } from "@/features/blog/use-post-feed";
+
+const DEV = process.env.NODE_ENV !== "production";
+
+/** In `next dev` without the API, fall back to design samples instead of an error. */
+async function orSample<T>(load: Promise<T>, sample: T): Promise<T> {
+  try {
+    return await load;
+  } catch (error) {
+    if (DEV && error instanceof ApiError && error.unreachable) return sample;
+    throw error;
+  }
+}
+
+function useDebounced<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+  return debounced;
+}
 
 export default function BlogIndexPage() {
-  const router = useRouter();
-  const index = useBlogIndex();
   const [category, setCategory] = useState<number | null>(null);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search.trim(), 300);
+  const filter = useMemo(() => ({ category, q }), [category, q]);
+  const filtered = category !== null || q !== "";
 
-  const posts = useMemo(() => {
-    const all = index.data?.posts ?? [];
-    return category === null
-      ? all
-      : all.filter((p) => p.category?.id === category);
-  }, [index.data, category]);
-
-  const selected = posts.find((p) => p.id === selectedId) ?? null;
-  const sample = index.data?.sample ?? false;
-  const open = (id: number) => {
-    const post = posts.find((p) => p.id === id);
-    if (sample || !post) setSelectedId(id);
-    else router.push(postHref(post));
-  };
-
-  const aside = (
-    <>
-      <h1 className="text-[28px] font-normal leading-tight tracking-[-0.02em] text-foreground">
-        Notes from the data layer
-      </h1>
-      <div className="space-y-3 leading-relaxed text-muted-foreground">
-        <p>
-          Things I learn while building products and keeping their databases
-          alive — schema design, Galera, Rust, and the infrastructure in
-          between.
-        </p>
-        <p>
-          Each post is a stamp. Pick one to see the details, or shuffle the
-          page.
-        </p>
-      </div>
-      <PostDetails
-        post={selected}
-        stampNumber={selected ? posts.indexOf(selected) + 1 : 0}
-        sample={sample}
-      />
-    </>
+  const feed = usePostFeed(filter);
+  const featured = useAsync(() =>
+    orSample(blogApi.featured(), { post: SAMPLE_POSTS[0] ?? null }),
+  );
+  const categories = useAsync<Category[]>(() =>
+    orSample(blogApi.categories(), SAMPLE_CATEGORIES),
   );
 
+  const hero = !filtered ? (featured.data?.post ?? null) : null;
+  const items: PostSummary[] = hero ? feed.items.filter((p) => p.id !== hero.id) : feed.items;
+  const sentinel = useInfiniteScroll<HTMLDivElement>(feed.loadMore, feed.status === "idle");
+
+  const firstLoad = feed.status === "loading";
+  const options = (categories.data ?? [])
+    .filter((c) => (c.post_count ?? 0) > 0 || c.id === category)
+    .map((c) => ({ value: c.id, label: c.name }));
+
   return (
-    <SplitLayout aside={aside}>
-      {index.status === "loading" && (
-        <LoadingState label="Opening the notebook" />
+    <PageColumn className="max-w-3xl">
+      <PageHeader
+        label="Blog"
+        title="Notes from the data layer"
+        subtitle="Things I learn while building products and keeping their databases alive — schema design, Galera, Rust, and the infrastructure in between."
+      />
+
+      {feed.sample && (
+        <p className="-mt-8 mb-8 font-mono text-[11px] text-muted-foreground">
+          sample posts · dev only (the API is not running)
+        </p>
       )}
-      {index.status === "error" && (
-        <div className="p-10">
-          <ErrorState error={index.error} onRetry={index.reload} />
-        </div>
+
+      {!filtered && (
+        <section aria-label="Featured post" className="mb-14">
+          {featured.status === "loading" && <PostHeroSkeleton />}
+          {hero && <PostHero post={hero} />}
+        </section>
       )}
-      {index.status === "success" && (
-        <Notebook
-          posts={posts}
-          categories={index.data.categories}
-          activeCategory={category}
-          onCategory={(id) => {
-            setCategory(id);
-            setSelectedId(null);
-          }}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onOpen={open}
-          sample={sample}
-        />
-      )}
-    </SplitLayout>
+
+      <div className="sticky top-0 z-10 -mx-6 flex flex-col gap-4 border-y border-dashed border-border bg-background/90 px-6 py-4 backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+        {options.length > 0 ? (
+          <TagFilter label="Category" options={options} value={category} onChange={setCategory} />
+        ) : (
+          <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">All posts</span>
+        )}
+        <label className="relative flex w-full items-center sm:w-56">
+          <Search className="pointer-events-none absolute left-0 h-3.5 w-3.5 text-muted-foreground" aria-hidden />
+          <LineInput
+            type="search"
+            aria-label="Search posts"
+            placeholder="search posts…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="pl-6"
+          />
+        </label>
+      </div>
+
+      <section aria-label={filtered ? "Matching posts" : "All posts"} aria-busy={firstLoad || feed.status === "loading-more"}>
+        {feed.status === "error" && items.length === 0 ? (
+          <div className="py-12">
+            <ErrorState error={feed.error} onRetry={feed.retry} />
+          </div>
+        ) : (
+          <>
+            <ul className="divide-y divide-dashed divide-border">
+              {items.map((post) => (
+                <li key={post.id}>
+                  <PostFeedItem post={post} />
+                </li>
+              ))}
+              {(firstLoad || feed.status === "loading-more") &&
+                Array.from({ length: firstLoad ? 3 : 2 }, (_, i) => (
+                  <li key={`skeleton-${i}`}>
+                    <PostFeedItemSkeleton />
+                  </li>
+                ))}
+            </ul>
+
+            {feed.status === "done" && items.length === 0 && !hero && (
+              <EmptyState
+                className="py-16"
+                title={filtered ? "No posts match." : "Nothing published yet."}
+                hint={filtered ? "Try another category or search." : undefined}
+              />
+            )}
+
+            {feed.status === "error" && items.length > 0 && (
+              <p className="py-8 text-center font-mono text-[12px] text-muted-foreground">
+                couldn&apos;t load more ·{" "}
+                <button type="button" onClick={feed.retry} className="hit-area text-foreground underline-offset-4 hover:underline">
+                  retry
+                </button>
+              </p>
+            )}
+
+            {feed.status === "idle" && (
+              <div ref={sentinel} className="flex justify-center py-8">
+                <button
+                  type="button"
+                  onClick={feed.loadMore}
+                  className="hit-area font-mono text-[12px] text-muted-foreground hover:text-foreground"
+                >
+                  load more
+                </button>
+              </div>
+            )}
+
+            {feed.status === "done" && (items.length > 0 || hero) && (
+              <p className="py-10 text-center font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground/70">
+                — that’s everything —
+              </p>
+            )}
+          </>
+        )}
+        <p className="sr-only" aria-live="polite">
+          {feed.status === "loading-more" ? "Loading more posts" : ""}
+        </p>
+      </section>
+    </PageColumn>
   );
 }

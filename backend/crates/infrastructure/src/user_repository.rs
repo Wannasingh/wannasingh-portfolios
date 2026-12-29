@@ -1,5 +1,6 @@
-//! `users` and `user_identities` on MariaDB. Auth reads go to the primary: a sign-up,
-//! link or password change must be visible to the very next request, which a lagging
+//! `users` and `user_identities` on MariaDB, through the stored procedures in
+//! `007_stored_procedures.sql` (no SQL here beyond `CALL`). Auth reads go to the primary: a
+//! sign-up, link or password change must be visible to the very next request, which a lagging
 //! replica would not guarantee.
 
 use std::str::FromStr;
@@ -14,9 +15,7 @@ use portfolio_domain::{Email, ProfileUpdate, Role, User, UserId, Username};
 use sqlx::FromRow;
 
 use crate::db::Database;
-
-const USER_COLUMNS: &str = "u.`id`, u.`username`, u.`email`, u.`name`, u.`role`, u.`profile_pic`, \
-                            u.`bio`, u.`created_at`, u.`password_hash`";
+use crate::procedure::Proc;
 
 #[derive(FromRow)]
 struct UserRow {
@@ -64,14 +63,13 @@ impl MariaDbUserRepository {
         Self { db }
     }
 
+    /// `procedure` is one of our own `sp_user_by_*` names, never user input.
     async fn find_one(
         &self,
-        column: &str,
+        procedure: &'static str,
         value: &str,
     ) -> Result<Option<UserCredentials>, InfraError> {
-        // `column` is one of our own constants, never user input.
-        let sql = format!("SELECT {USER_COLUMNS} FROM `users` u WHERE u.`{column}` = ? LIMIT 1");
-        let row = sqlx::query_as::<_, UserRow>(&sql)
+        let row: Option<UserRow> = Proc::call(procedure)
             .bind(value)
             .fetch_optional(self.db.primary())
             .await
@@ -100,7 +98,7 @@ fn duplicate_field(error: &sqlx::Error) -> Option<UniqueField> {
 }
 
 fn write_result(
-    result: Result<sqlx::mysql::MySqlQueryResult, sqlx::Error>,
+    result: Result<(), sqlx::Error>,
     context: &'static str,
 ) -> Result<(), InsertUserError> {
     match result {
@@ -118,14 +116,14 @@ impl UserRepository for MariaDbUserRepository {
         &self,
         email: &str,
     ) -> Result<Option<UserCredentials>, InfraError> {
-        self.find_one("email", email).await
+        self.find_one("sp_user_by_email", email).await
     }
 
     async fn find_credentials_by_id(
         &self,
         id: UserId,
     ) -> Result<Option<UserCredentials>, InfraError> {
-        self.find_one("id", &id.to_string()).await
+        self.find_one("sp_user_by_id", &id.to_string()).await
     }
 
     async fn insert(
@@ -133,21 +131,18 @@ impl UserRepository for MariaDbUserRepository {
         user: &User,
         password_hash: Option<&str>,
     ) -> Result<(), InsertUserError> {
-        let result = sqlx::query(
-            "INSERT INTO `users` (`id`, `username`, `email`, `name`, `password_hash`, `role`, `profile_pic`, `bio`, `created_at`) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(user.id.to_string())
-        .bind(user.username.as_str())
-        .bind(user.email.as_str())
-        .bind(&user.name)
-        .bind(password_hash)
-        .bind(user.role.as_str())
-        .bind(&user.profile_pic)
-        .bind(&user.bio)
-        .bind(user.created_at.naive_utc())
-        .execute(self.db.primary())
-        .await;
+        let result = Proc::call("sp_user_insert")
+            .bind(user.id.to_string())
+            .bind(user.username.as_str())
+            .bind(user.email.as_str())
+            .bind(&user.name)
+            .bind(password_hash)
+            .bind(user.role.as_str())
+            .bind(&user.profile_pic)
+            .bind(&user.bio)
+            .bind(user.created_at.naive_utc())
+            .execute(self.db.primary())
+            .await;
         write_result(result, "insert user")
     }
 
@@ -156,9 +151,9 @@ impl UserRepository for MariaDbUserRepository {
         id: UserId,
         password_hash: &str,
     ) -> Result<(), InfraError> {
-        sqlx::query("UPDATE `users` SET `password_hash` = ? WHERE `id` = ?")
-            .bind(password_hash)
+        Proc::call("sp_user_set_password_hash")
             .bind(id.to_string())
+            .bind(password_hash)
             .execute(self.db.primary())
             .await
             .map(|_| ())
@@ -170,14 +165,13 @@ impl UserRepository for MariaDbUserRepository {
         id: UserId,
         profile: &ProfileUpdate,
     ) -> Result<(), InsertUserError> {
-        let result =
-            sqlx::query("UPDATE `users` SET `name` = ?, `username` = ?, `bio` = ? WHERE `id` = ?")
-                .bind(&profile.name)
-                .bind(profile.username.as_str())
-                .bind(&profile.bio)
-                .bind(id.to_string())
-                .execute(self.db.primary())
-                .await;
+        let result = Proc::call("sp_user_update_profile")
+            .bind(id.to_string())
+            .bind(&profile.name)
+            .bind(profile.username.as_str())
+            .bind(&profile.bio)
+            .execute(self.db.primary())
+            .await;
         write_result(result, "update profile")
     }
 
@@ -186,11 +180,7 @@ impl UserRepository for MariaDbUserRepository {
         provider: Provider,
         subject: &str,
     ) -> Result<Option<User>, InfraError> {
-        let sql = format!(
-            "SELECT {USER_COLUMNS} FROM `user_identities` i JOIN `users` u ON u.`id` = i.`user_id` \
-             WHERE i.`provider` = ? AND i.`subject` = ? LIMIT 1"
-        );
-        let row = sqlx::query_as::<_, UserRow>(&sql)
+        let row: Option<UserRow> = Proc::call("sp_user_by_identity")
             .bind(provider.as_str())
             .bind(subject)
             .fetch_optional(self.db.primary())
@@ -209,16 +199,13 @@ impl UserRepository for MariaDbUserRepository {
         subject: &str,
         email: &str,
     ) -> Result<(), LinkIdentityError> {
-        let result = sqlx::query(
-            "INSERT INTO `user_identities` (`provider`, `subject`, `user_id`, `email`, `last_login_at`) \
-             VALUES (?, ?, ?, ?, UTC_TIMESTAMP(6))",
-        )
-        .bind(provider.as_str())
-        .bind(subject)
-        .bind(user_id.to_string())
-        .bind(email)
-        .execute(self.db.primary())
-        .await;
+        let result = Proc::call("sp_identity_link")
+            .bind(provider.as_str())
+            .bind(subject)
+            .bind(user_id.to_string())
+            .bind(email)
+            .execute(self.db.primary())
+            .await;
         match result {
             Ok(_) => Ok(()),
             Err(e) if duplicate_key(&e).is_some() => Err(LinkIdentityError::AlreadyLinked),
@@ -227,21 +214,19 @@ impl UserRepository for MariaDbUserRepository {
     }
 
     async fn touch_identity(&self, provider: Provider, subject: &str) -> Result<(), InfraError> {
-        sqlx::query(
-            "UPDATE `user_identities` SET `last_login_at` = UTC_TIMESTAMP(6) WHERE `provider` = ? AND `subject` = ?",
-        )
-        .bind(provider.as_str())
-        .bind(subject)
-        .execute(self.db.primary())
-        .await
-        .map(|_| ())
-        .map_err(|e| InfraError::new("touch identity", e))
+        Proc::call("sp_identity_touch")
+            .bind(provider.as_str())
+            .bind(subject)
+            .execute(self.db.primary())
+            .await
+            .map(|_| ())
+            .map_err(|e| InfraError::new("touch identity", e))
     }
 
     async fn set_role(&self, user_id: UserId, role: Role) -> Result<(), InfraError> {
-        sqlx::query("UPDATE `users` SET `role` = ? WHERE `id` = ?")
-            .bind(role.as_str())
+        Proc::call("sp_user_set_role")
             .bind(user_id.to_string())
+            .bind(role.as_str())
             .execute(self.db.primary())
             .await
             .map(|_| ())
@@ -249,13 +234,11 @@ impl UserRepository for MariaDbUserRepository {
     }
 
     async fn providers_for(&self, user_id: UserId) -> Result<Vec<Provider>, InfraError> {
-        let rows: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT `provider` FROM `user_identities` WHERE `user_id` = ? ORDER BY `provider`",
-        )
-        .bind(user_id.to_string())
-        .fetch_all(self.db.primary())
-        .await
-        .map_err(|e| InfraError::new("list identities", e))?;
+        let rows: Vec<String> = Proc::call("sp_identity_providers")
+            .bind(user_id.to_string())
+            .column(self.db.primary())
+            .await
+            .map_err(|e| InfraError::new("list identities", e))?;
         Ok(rows.iter().filter_map(|p| Provider::parse(p)).collect())
     }
 }

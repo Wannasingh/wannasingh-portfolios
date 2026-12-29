@@ -1,5 +1,7 @@
 //! Blog entities and rules: posts, categories, comments.
 
+use chrono::{DateTime, Utc};
+
 use crate::validation::FieldErrors;
 
 pub type PostId = i64;
@@ -82,6 +84,8 @@ pub struct PostDraft {
     pub description: Option<String>,
     pub content: String,
     pub status: PostStatus,
+    /// Candidate for the blog's hero (the newest featured post wins).
+    pub featured: bool,
 }
 
 pub struct PostInput<'a> {
@@ -91,6 +95,7 @@ pub struct PostInput<'a> {
     pub description: Option<&'a str>,
     pub content: &'a str,
     pub status: &'a str,
+    pub featured: bool,
 }
 
 impl PostDraft {
@@ -131,6 +136,7 @@ impl PostDraft {
                 description,
                 content,
                 status,
+                featured: input.featured,
             }),
             _ => Err(errors),
         }
@@ -188,35 +194,51 @@ pub fn is_valid_slug(slug: &str) -> bool {
         })
 }
 
-/// Paging for public lists.
+/// Where a feed page starts: just after the post with this (published_at, id).
+/// Keyset paging, so posts published while someone scrolls never shift or repeat a page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PageRequest {
-    pub page: u32,
+pub struct FeedCursor {
+    pub published_at: DateTime<Utc>,
+    pub id: PostId,
+}
+
+impl FeedCursor {
+    /// Opaque text form for URLs: `<unix microseconds>.<id>`.
+    pub fn encode(self) -> String {
+        format!("{}.{}", self.published_at.timestamp_micros(), self.id)
+    }
+
+    /// `None` for anything malformed; a bad cursor simply starts from the top.
+    pub fn parse(raw: &str) -> Option<Self> {
+        let (micros, id) = raw.split_once('.')?;
+        let micros: i64 = micros.parse().ok()?;
+        let id: PostId = id.parse().ok().filter(|id| *id > 0)?;
+        Some(Self {
+            published_at: DateTime::from_timestamp_micros(micros)?,
+            id,
+        })
+    }
+}
+
+/// One page of a public feed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FeedRequest {
+    pub after: Option<FeedCursor>,
     pub limit: u32,
 }
 
-impl PageRequest {
+impl FeedRequest {
     pub const DEFAULT_LIMIT: u32 = 12;
     pub const MAX_LIMIT: u32 = 50;
 
-    /// Out-of-range values are clamped rather than rejected.
-    pub fn new(page: Option<u32>, limit: Option<u32>) -> Self {
+    /// Out-of-range limits are clamped rather than rejected.
+    pub fn new(cursor: Option<&str>, limit: Option<u32>) -> Self {
         Self {
-            page: page.unwrap_or(1).max(1),
+            after: cursor.and_then(FeedCursor::parse),
             limit: limit
                 .unwrap_or(Self::DEFAULT_LIMIT)
                 .clamp(1, Self::MAX_LIMIT),
         }
-    }
-
-    pub fn offset(self) -> u64 {
-        u64::from(self.page - 1) * u64::from(self.limit)
-    }
-
-    pub fn total_pages(self, total: u64) -> u32 {
-        u32::try_from(total.div_ceil(u64::from(self.limit)))
-            .unwrap_or(u32::MAX)
-            .max(1)
     }
 }
 
@@ -230,6 +252,7 @@ mod tests {
             image: None,
             category_id: None,
             description: None,
+            featured: false,
             content,
             status,
         }
@@ -291,11 +314,29 @@ mod tests {
     }
 
     #[test]
-    fn paging_is_clamped() {
-        let page = PageRequest::new(Some(0), Some(500));
-        assert_eq!((page.page, page.limit), (1, PageRequest::MAX_LIMIT));
-        assert_eq!(PageRequest::new(Some(3), Some(10)).offset(), 20);
-        assert_eq!(PageRequest::new(None, Some(10)).total_pages(21), 3);
-        assert_eq!(PageRequest::new(None, None).total_pages(0), 1);
+    fn feed_limits_are_clamped() {
+        assert_eq!(
+            FeedRequest::new(None, Some(500)).limit,
+            FeedRequest::MAX_LIMIT
+        );
+        assert_eq!(FeedRequest::new(None, Some(0)).limit, 1);
+        assert_eq!(
+            FeedRequest::new(None, None).limit,
+            FeedRequest::DEFAULT_LIMIT
+        );
+    }
+
+    #[test]
+    fn feed_cursor_round_trips_and_rejects_junk() {
+        let at = DateTime::from_timestamp_micros(1_767_000_000_123_456).unwrap();
+        let cursor = FeedCursor {
+            published_at: at,
+            id: 42,
+        };
+        assert_eq!(FeedCursor::parse(&cursor.encode()), Some(cursor));
+        for bad in ["", "1", "x.1", "1.x", "1.0", "1.-3", "1.2.3"] {
+            assert_eq!(FeedCursor::parse(bad), None, "{bad}");
+        }
+        assert_eq!(FeedRequest::new(Some("junk"), None).after, None);
     }
 }

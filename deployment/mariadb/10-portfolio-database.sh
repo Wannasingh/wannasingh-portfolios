@@ -21,6 +21,6 @@ fi
 mariadb -uroot <<SQL
 CREATE DATABASE IF NOT EXISTS \`wannasingh_portfolio\` CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci;
 CREATE USER IF NOT EXISTS 'portfolio_app'@'${APP_HOST}' IDENTIFIED BY '${PORTFOLIO_APP_PASSWORD}';
-GRANT SELECT, INSERT, UPDATE, DELETE ON \`wannasingh_portfolio\`.* TO 'portfolio_app'@'${APP_HOST}';
+GRANT SELECT, INSERT, UPDATE, DELETE, EXECUTE ON \`wannasingh_portfolio\`.* TO 'portfolio_app'@'${APP_HOST}';
 FLUSH PRIVILEGES;
 SQL

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use portfolio_domain::blog::{
     is_valid_slug, parse_category_name, parse_comment_text, post_slug, CategoryId, CommentId,
-    PageRequest, PostDraft, PostId, PostInput, PostStatus,
+    FeedCursor, FeedRequest, PostDraft, PostId, PostInput, PostStatus,
 };
 use portfolio_domain::media::{media_keys_in, MediaKey};
 use portfolio_domain::{FieldErrors, Role, UserId};
@@ -50,8 +50,19 @@ pub struct PostSummary {
     pub category: Option<CategoryRef>,
     pub author: AuthorRef,
     pub published_at: DateTime<Utc>,
+    pub featured: bool,
     pub like_count: u64,
     pub comment_count: u64,
+}
+
+impl PostSummary {
+    /// The cursor that continues a feed after this post.
+    pub fn cursor(&self) -> FeedCursor {
+        FeedCursor {
+            published_at: self.published_at,
+            id: self.id,
+        }
+    }
 }
 
 /// A post as stored, whatever its status.
@@ -81,9 +92,8 @@ pub struct PostDetail {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostPage {
     pub items: Vec<PostSummary>,
-    pub page: u32,
-    pub total_pages: u32,
-    pub total: u64,
+    /// Present while more posts follow; pass it back as `cursor`.
+    pub next_cursor: Option<FeedCursor>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -152,11 +162,15 @@ pub trait BlogRepository: Send + Sync {
         -> Result<bool, CategoryWriteError>;
     async fn delete_category(&self, id: CategoryId) -> Result<bool, InfraError>;
 
+    /// Published posts newest first, after `after`, at most `limit` rows.
     async fn published_posts(
         &self,
         filter: &PostFilter,
-        page: PageRequest,
-    ) -> Result<(Vec<PostSummary>, u64), InfraError>;
+        after: Option<FeedCursor>,
+        limit: u32,
+    ) -> Result<Vec<PostSummary>, InfraError>;
+    /// The blog's hero: newest featured published post, else the newest published post.
+    async fn featured_post(&self) -> Result<Option<PostSummary>, InfraError>;
     async fn all_posts(&self, filter: &PostFilter) -> Result<Vec<PostRecord>, InfraError>;
     async fn post(
         &self,
@@ -220,6 +234,21 @@ pub trait BlogRepository: Send + Sync {
 }
 
 // ---- rules (pure, unit-tested) -------------------------------------------------------------
+
+/// Cuts a `limit + 1` row fetch to one page and derives the next cursor.
+pub fn feed_page(mut rows: Vec<PostSummary>, limit: u32) -> PostPage {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    PostPage {
+        next_cursor: if more {
+            rows.last().map(PostSummary::cursor)
+        } else {
+            None
+        },
+        items: rows,
+    }
+}
 
 fn is_admin(viewer: Option<&Session>) -> bool {
     viewer.is_some_and(|s| s.role == Role::Admin)
@@ -341,20 +370,23 @@ impl BlogService {
     pub async fn posts(
         &self,
         mut filter: PostFilter,
-        page: PageRequest,
+        request: FeedRequest,
     ) -> Result<PostPage, AppError> {
         filter.status = Some(PostStatus::Published);
         filter.query = filter
             .query
             .map(|q| q.trim().chars().take(100).collect())
             .filter(|q: &String| !q.is_empty());
-        let (items, total) = self.repo.published_posts(&filter, page).await?;
-        Ok(PostPage {
-            items,
-            page: page.page,
-            total_pages: page.total_pages(total),
-            total,
-        })
+        // One extra row says whether another page follows.
+        let rows = self
+            .repo
+            .published_posts(&filter, request.after, request.limit + 1)
+            .await?;
+        Ok(feed_page(rows, request.limit))
+    }
+
+    pub async fn featured(&self) -> Result<Option<PostSummary>, AppError> {
+        Ok(self.repo.featured_post().await?)
     }
 
     pub async fn post(&self, id: PostId, viewer: Option<&Session>) -> Result<PostDetail, AppError> {
@@ -694,6 +726,43 @@ mod tests {
             like_count: 0,
             liked_by_me: false,
         }
+    }
+
+    fn summary(id: PostId, minute: u32) -> PostSummary {
+        PostSummary {
+            id,
+            slug: format!("post-{id:08x}"),
+            title: format!("post {id}"),
+            image: None,
+            description: None,
+            category: None,
+            author: AuthorRef {
+                id: user(1),
+                name: "author".into(),
+                username: "author".into(),
+                profile_pic: None,
+            },
+            published_at: Utc
+                .with_ymd_and_hms(2026, 12, 29, 0, minute, 0)
+                .single()
+                .expect("date"),
+            featured: false,
+            like_count: 0,
+            comment_count: 0,
+        }
+    }
+
+    #[test]
+    fn feed_page_has_a_cursor_only_while_more_rows_follow() {
+        let rows = vec![summary(3, 30), summary(2, 20), summary(1, 10)];
+        let page = feed_page(rows.clone(), 2);
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(page.next_cursor, Some(rows[1].cursor()));
+
+        let last = feed_page(rows[..2].to_vec(), 2);
+        assert_eq!(last.items.len(), 2);
+        assert_eq!(last.next_cursor, None);
+        assert_eq!(feed_page(Vec::new(), 2).next_cursor, None);
     }
 
     #[test]

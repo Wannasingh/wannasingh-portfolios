@@ -9,7 +9,7 @@ use portfolio_application::blog::{
     AuthorRef, Category, CategoryRef, CommentInput, CommentView, LikeState, PostDetail, PostFilter,
     PostLink, PostPage, PostRecord, PostSummary,
 };
-use portfolio_domain::blog::{CategoryId, CommentId, PageRequest, PostId, PostInput, PostStatus};
+use portfolio_domain::blog::{CategoryId, CommentId, FeedRequest, PostId, PostInput, PostStatus};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
@@ -79,6 +79,7 @@ pub struct SummaryBody {
     category: Option<CategoryBody>,
     author: AuthorBody,
     published_at: String,
+    featured: bool,
     like_count: u64,
     comment_count: u64,
 }
@@ -94,6 +95,7 @@ impl From<PostSummary> for SummaryBody {
             category: p.category.map(Into::into),
             author: p.author.into(),
             published_at: iso(p.published_at),
+            featured: p.featured,
             like_count: p.like_count,
             comment_count: p.comment_count,
         }
@@ -159,20 +161,22 @@ impl From<PostDetail> for PostBody {
 #[derive(Serialize)]
 pub struct PageBody {
     items: Vec<SummaryBody>,
-    page: u32,
-    total_pages: u32,
-    total: u64,
+    /// Pass back as `cursor` for the next page; null on the last page.
+    next_cursor: Option<String>,
 }
 
 impl From<PostPage> for PageBody {
     fn from(p: PostPage) -> Self {
         Self {
             items: p.items.into_iter().map(Into::into).collect(),
-            page: p.page,
-            total_pages: p.total_pages,
-            total: p.total,
+            next_cursor: p.next_cursor.map(|c| c.encode()),
         }
     }
+}
+
+#[derive(Serialize)]
+pub struct FeaturedBody {
+    post: Option<SummaryBody>,
 }
 
 #[derive(Serialize)]
@@ -227,7 +231,7 @@ impl From<CommentView> for CommentBody {
 
 #[derive(Deserialize)]
 pub struct PostQuery {
-    page: Option<u32>,
+    cursor: Option<String>,
     limit: Option<u32>,
     category: Option<CategoryId>,
     q: Option<String>,
@@ -263,6 +267,8 @@ pub struct UpsertPostRequest {
     description: Option<String>,
     content: String,
     status: String,
+    #[serde(default)]
+    featured: bool,
 }
 
 impl UpsertPostRequest {
@@ -274,6 +280,7 @@ impl UpsertPostRequest {
             description: self.description.as_deref(),
             content: &self.content,
             status: &self.status,
+            featured: self.featured,
         }
     }
 }
@@ -303,9 +310,17 @@ pub async fn posts(
     };
     let page = state
         .blog
-        .posts(filter, PageRequest::new(q.page, q.limit))
+        .posts(filter, FeedRequest::new(q.cursor.as_deref(), q.limit))
         .await?;
     Ok(Json(page.into()))
+}
+
+/// The blog's hero post (null when nothing is published).
+pub async fn featured(State(state): State<AppState>) -> Result<Json<FeaturedBody>, ApiError> {
+    let post = state.blog.featured().await?;
+    Ok(Json(FeaturedBody {
+        post: post.map(Into::into),
+    }))
 }
 
 pub async fn post(

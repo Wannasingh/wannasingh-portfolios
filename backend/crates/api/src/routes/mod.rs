@@ -37,6 +37,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/google/callback", get(google::callback))
         .route("/me/profile", put(profile::update))
         .route("/blog/categories", get(blog::categories))
+        .route("/blog/featured", get(blog::featured))
         .route("/blog/posts", get(blog::posts))
         .route("/blog/posts/{slug}", get(blog::post))
         .route(

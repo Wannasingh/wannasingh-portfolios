@@ -7,6 +7,7 @@ pub mod config;
 pub mod db;
 pub mod google;
 pub mod password;
+mod procedure;
 pub mod r2;
 pub mod token;
 pub mod user_repository;

@@ -15,7 +15,8 @@ import type {
   LoginRequest,
   Message,
   Notification,
-  Page,
+  FeaturedPost,
+  Feed,
   PostDetail,
   PostStatus,
   PostSummary,
@@ -60,7 +61,8 @@ export const profileApi = {
 };
 
 export interface PostQuery {
-  page?: number;
+  /** `next_cursor` from the previous page. */
+  cursor?: string;
   limit?: number;
   category?: number;
   q?: string;
@@ -69,7 +71,9 @@ export interface PostQuery {
 export const blogApi = {
   categories: () => api<Category[]>("/blog/categories"),
   posts: (query: PostQuery = {}, signal?: AbortSignal) =>
-    api<Page<PostSummary>>("/blog/posts", { query: { ...query }, signal }),
+    api<Feed<PostSummary>>("/blog/posts", { query: { ...query }, signal }),
+  featured: (signal?: AbortSignal) =>
+    api<FeaturedPost>("/blog/featured", { signal }),
   post: (slug: string) =>
     api<PostDetail>(`/blog/posts/${encodeURIComponent(slug)}`),
   like: (slug: string) =>

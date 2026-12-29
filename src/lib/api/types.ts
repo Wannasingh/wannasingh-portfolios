@@ -84,6 +84,8 @@ export interface PostSummary {
   category: Category | null;
   author: AuthorRef;
   published_at: string;
+  /** Candidate for the blog hero; the newest featured post wins. */
+  featured: boolean;
   like_count: number;
   comment_count: number;
 }
@@ -118,13 +120,17 @@ export interface UpsertPostRequest {
   description: string | null;
   content: string;
   status: PostStatus;
+  featured: boolean;
 }
 
-export interface Page<T> {
+/** One page of a keyset-paged feed. Pass `next_cursor` back as `cursor`; null on the last page. */
+export interface Feed<T> {
   items: T[];
-  page: number;
-  total_pages: number;
-  total: number;
+  next_cursor: string | null;
+}
+
+export interface FeaturedPost {
+  post: PostSummary | null;
 }
 
 export interface LikeState {

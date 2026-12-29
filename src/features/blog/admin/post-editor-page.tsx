@@ -34,6 +34,7 @@ import { CoverImageField } from "@/features/blog/admin/cover-image-field";
 import { MarkdownEditor } from "@/features/blog/admin/markdown-editor";
 import { cn } from "@/lib/utils";
 import { BackLink } from "@/components/ui/back-link";
+import { Switch } from "@/components/ui/switch";
 
 const EMPTY: UpsertPostRequest = {
   title: "",
@@ -42,6 +43,7 @@ const EMPTY: UpsertPostRequest = {
   category_id: null,
   content: "",
   status: "draft",
+  featured: false,
 };
 
 function fromPost(post: AdminPost): UpsertPostRequest {
@@ -52,6 +54,7 @@ function fromPost(post: AdminPost): UpsertPostRequest {
     category_id: post.category?.id ?? null,
     content: post.content,
     status: post.status,
+    featured: post.featured,
   };
 }
 
@@ -261,6 +264,21 @@ function Editor({
             maxLength={4000}
           />
         </Field>
+
+        <div className="flex items-start justify-between gap-6 border-b border-dashed border-border pb-5">
+          <label htmlFor="featured" className="space-y-1">
+            <span className="block text-[13px] text-foreground">Feature on /blog</span>
+            <span className="block text-[12px] text-muted-foreground">
+              The newest featured post is the hero at the top of the blog.
+            </span>
+          </label>
+          <Switch
+            id="featured"
+            checked={form.featured}
+            onCheckedChange={(on) => set("featured", on)}
+            className="mt-0.5"
+          />
+        </div>
 
         <Field
           label="Category"
