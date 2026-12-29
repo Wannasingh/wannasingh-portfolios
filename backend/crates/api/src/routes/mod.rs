@@ -1,4 +1,5 @@
 mod auth;
+mod blog;
 mod google;
 mod health;
 mod profile;
@@ -31,6 +32,40 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/google/start", get(google::start))
         .route("/auth/google/callback", get(google::callback))
         .route("/me/profile", put(profile::update))
+        .route("/blog/categories", get(blog::categories))
+        .route("/blog/posts", get(blog::posts))
+        .route("/blog/posts/{id}", get(blog::post))
+        .route(
+            "/blog/posts/{id}/like",
+            post(blog::like).delete(blog::unlike),
+        )
+        .route(
+            "/blog/posts/{id}/comments",
+            get(blog::comments).post(blog::add_comment),
+        )
+        .route(
+            "/blog/comments/{id}",
+            put(blog::edit_comment).delete(blog::delete_comment),
+        )
+        .route(
+            "/blog/comments/{id}/like",
+            post(blog::like_comment).delete(blog::unlike_comment),
+        )
+        .route(
+            "/admin/blog/posts",
+            get(blog::admin_posts).post(blog::create_post),
+        )
+        .route(
+            "/admin/blog/posts/{id}",
+            get(blog::admin_post)
+                .put(blog::update_post)
+                .delete(blog::delete_post),
+        )
+        .route("/admin/blog/categories", post(blog::create_category))
+        .route(
+            "/admin/blog/categories/{id}",
+            put(blog::rename_category).delete(blog::delete_category),
+        )
         .fallback(|| async { ApiError::not_found() });
 
     Router::new()

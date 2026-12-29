@@ -53,3 +53,21 @@ impl FromRequestParts<AppState> for Admin {
         }
     }
 }
+
+/// The session when there is a valid one; anonymous otherwise. Never rejects.
+#[derive(Debug, Clone, Copy)]
+pub struct MaybeSignedIn(pub Option<Session>);
+
+impl FromRequestParts<AppState> for MaybeSignedIn {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let jar = CookieJar::from_headers(&parts.headers);
+        Ok(MaybeSignedIn(
+            session::token(&jar).and_then(|token| state.auth.session(token)),
+        ))
+    }
+}

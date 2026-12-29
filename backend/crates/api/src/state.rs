@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use portfolio_application::auth::AuthService;
+use portfolio_application::blog::BlogService;
 use portfolio_infrastructure::Database;
 
 use crate::session::CookieSettings;
@@ -9,6 +10,7 @@ use crate::session::CookieSettings;
 #[derive(Clone)]
 pub struct AppState {
     pub auth: AuthService,
+    pub blog: BlogService,
     pub health: Arc<dyn HealthProbe>,
     pub cookies: CookieSettings,
 }

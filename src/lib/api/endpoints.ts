@@ -7,6 +7,7 @@ import type {
   Category,
   ChangePasswordRequest,
   Comment,
+  CommentRequest,
   Conversation,
   Count,
   CurrentUser,
@@ -74,11 +75,19 @@ export const blogApi = {
   unlike: (id: number) =>
     api<LikeState>(`/blog/posts/${id}/like`, { method: "DELETE" }),
   comments: (id: number) => api<Comment[]>(`/blog/posts/${id}/comments`),
-  addComment: (id: number, text: string) =>
-    api<Comment>(`/blog/posts/${id}/comments`, {
-      method: "POST",
+  addComment: (id: number, body: CommentRequest) =>
+    api<Comment>(`/blog/posts/${id}/comments`, { method: "POST", body }),
+  editComment: (commentId: number, text: string) =>
+    api<Comment>(`/blog/comments/${commentId}`, {
+      method: "PUT",
       body: { text },
     }),
+  deleteComment: (commentId: number) =>
+    api<void>(`/blog/comments/${commentId}`, { method: "DELETE" }),
+  likeComment: (commentId: number) =>
+    api<LikeState>(`/blog/comments/${commentId}/like`, { method: "POST" }),
+  unlikeComment: (commentId: number) =>
+    api<LikeState>(`/blog/comments/${commentId}/like`, { method: "DELETE" }),
 };
 
 export interface AdminPostQuery {

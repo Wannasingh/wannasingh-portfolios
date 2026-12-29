@@ -7,9 +7,11 @@ use std::sync::Arc;
 use portfolio_api::session::CookieSettings;
 use portfolio_api::{router, AppState};
 use portfolio_application::auth::AuthService;
+use portfolio_application::blog::BlogService;
 use portfolio_application::ports::SystemClock;
 use portfolio_infrastructure::{
-    Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbUserRepository,
+    Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbBlogRepository,
+    MariaDbUserRepository,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -46,6 +48,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state = AppState {
         auth,
+        blog: BlogService::new(Arc::new(MariaDbBlogRepository::new(db.clone()))),
         health: Arc::new(db.clone()),
         cookies: CookieSettings::new(config.cookie_secure, &config.jwt_secret),
     };

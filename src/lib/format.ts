@@ -7,7 +7,10 @@ function parse(iso: string | null | undefined): Date | null {
 }
 
 /** "20 December 2026" (optionally with 24h time). Empty string for bad input. */
-export function formatDate(iso: string | null | undefined, withTime = false): string {
+export function formatDate(
+  iso: string | null | undefined,
+  withTime = false,
+): string {
   const date = parse(iso);
   if (!date) return "";
   return date.toLocaleString("en-GB", {
@@ -21,13 +24,23 @@ export function formatDate(iso: string | null | undefined, withTime = false): st
 /** "20 Dec 2026" — for table cells. */
 export function formatShortDate(iso: string | null | undefined): string {
   const date = parse(iso);
-  return date ? date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "";
+  return date
+    ? date.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      })
+    : "";
 }
 
 /** "DEC 2026" — for stamps and compact labels. */
 export function formatMonthYear(iso: string | null | undefined): string {
   const date = parse(iso);
-  return date ? date.toLocaleDateString("en-GB", { month: "short", year: "numeric" }).toUpperCase() : "";
+  return date
+    ? date
+        .toLocaleDateString("en-GB", { month: "short", year: "numeric" })
+        .toUpperCase()
+    : "";
 }
 
 /** "2026", or an em dash when unknown. */
@@ -55,4 +68,34 @@ export function isExternalUrl(url: string | null | undefined): url is string {
 /** "https://github.com/x" → "github.com/x". */
 export function stripScheme(url: string): string {
   return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}
+
+const RELATIVE_STEPS: Array<[Intl.RelativeTimeFormatUnit, number]> = [
+  ["year", 31_536_000],
+  ["month", 2_592_000],
+  ["week", 604_800],
+  ["day", 86_400],
+  ["hour", 3_600],
+  ["minute", 60],
+];
+
+/** "3 hours ago", "yesterday", "just now". `now` is injectable for tests. */
+export function formatRelative(
+  iso: string | null | undefined,
+  now: Date = new Date(),
+): string {
+  const date = parse(iso);
+  if (!date) return "";
+  const seconds = Math.round((date.getTime() - now.getTime()) / 1000);
+  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  for (const [unit, size] of RELATIVE_STEPS) {
+    if (Math.abs(seconds) >= size)
+      return rtf.format(Math.round(seconds / size), unit);
+  }
+  return "just now";
+}
+
+/** "1 comment", "3 comments". */
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
 }

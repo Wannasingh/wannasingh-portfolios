@@ -2,6 +2,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod blog_repository;
 pub mod config;
 pub mod db;
 pub mod google;
@@ -9,6 +10,7 @@ pub mod password;
 pub mod token;
 pub mod user_repository;
 
+pub use blog_repository::MariaDbBlogRepository;
 pub use config::{Config, ConfigError};
 pub use db::Database;
 pub use google::{GoogleConfig, GoogleOAuth};

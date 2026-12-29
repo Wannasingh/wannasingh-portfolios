@@ -68,6 +68,8 @@ export interface UpdateProfileRequest {
 export interface Category {
   id: number;
   name: string;
+  /** Published posts in the category (public list only). */
+  post_count?: number;
 }
 
 export type PostStatus = "draft" | "published";
@@ -80,12 +82,24 @@ export interface PostSummary {
   category: Category | null;
   author: AuthorRef;
   published_at: string;
+  like_count: number;
+  comment_count: number;
+}
+
+export interface PostLink {
+  id: number;
+  title: string;
 }
 
 export interface PostDetail extends PostSummary {
   content: string;
-  like_count: number;
+  status: PostStatus;
+  updated_at: string | null;
   liked_by_me: boolean;
+  /** Older published post. */
+  previous: PostLink | null;
+  /** Newer published post. */
+  next: PostLink | null;
 }
 
 export interface AdminPost extends PostSummary {
@@ -115,11 +129,28 @@ export interface LikeState {
   liked_by_me: boolean;
 }
 
+/**
+ * A comment in a post's flat, oldest-first list. Replies are one level deep
+ * (`parent_id` is a top-level comment). Deleted comments that still have replies
+ * stay as placeholders with no text or author.
+ */
 export interface Comment {
   id: number;
-  text: string;
+  parent_id: number | null;
+  text: string | null;
+  author: AuthorRef | null;
   created_at: string;
-  author: AuthorRef;
+  edited: boolean;
+  deleted: boolean;
+  like_count: number;
+  liked_by_me: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+}
+
+export interface CommentRequest {
+  text: string;
+  parent_id?: number | null;
 }
 
 export type NotificationType = "comment" | "like";
