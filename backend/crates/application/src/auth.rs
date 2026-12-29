@@ -1048,6 +1048,78 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn google_is_enabled_when_configured() {
+        assert!(service().0.google_enabled());
+    }
+
+    #[tokio::test]
+    async fn relinking_your_own_google_identity_keeps_the_account() {
+        let (auth, users) = service();
+        let ann = auth.register(ann()).await.expect("ann").account.user;
+        auth.google_finish("ok:g-6:ann.p@gmail.com:true", "v", Some(ann.id))
+            .await
+            .expect("link");
+        // Linking the same identity again from the same account is not "linked elsewhere".
+        let again = auth
+            .google_finish("ok:g-6:ann.p@gmail.com:true", "v", Some(ann.id))
+            .await
+            .expect("same account again");
+        assert_eq!(again.account.user.id, ann.id);
+        assert_eq!(again.account.providers, [Provider::Google]);
+        assert_eq!(users.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_verified_email_reaches_its_passwordless_account_not_email_in_use() {
+        let (auth, users) = service();
+        let first = auth
+            .google_finish("ok:g-7:sam@gmail.com:true", "v", None)
+            .await
+            .expect("create");
+        // Another identity with the same verified e-mail: the account has no password, so
+        // nobody can be locked out by it, and it is not refused as EmailInUse.
+        let second = auth
+            .google_finish("ok:g-8:sam@gmail.com:true", "v", None)
+            .await
+            .expect("joins the existing account");
+        assert_eq!(second.account.user.id, first.account.user.id);
+        assert_eq!(users.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_https_profile_pictures_up_to_1000_chars_are_kept() {
+        let (auth, _) = service();
+        let at_limit = format!("https://lh3.example/{}", "p".repeat(1000 - 20));
+        assert_eq!(at_limit.len(), 1000);
+        let too_long = format!("{at_limit}p");
+        let cases = [
+            ("https://lh3.example/p.jpg", true),
+            (at_limit.as_str(), true),
+            (too_long.as_str(), false),
+            ("http://lh3.example/p.jpg", false),
+            ("javascript:alert(1)", false),
+        ];
+        for (i, (picture, kept)) in cases.into_iter().enumerate() {
+            let profile = OAuthProfile {
+                subject: format!("g-pic-{i}"),
+                email: format!("pic{i}@gmail.com"),
+                email_verified: true,
+                name: None,
+                picture: Some(picture.to_owned()),
+            };
+            let signed = auth
+                .sign_in_with(Provider::Google, profile, None)
+                .await
+                .expect("create");
+            assert_eq!(
+                signed.account.user.profile_pic.as_deref(),
+                kept.then_some(picture),
+                "picture {i}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn google_is_optional() {
         let users = Arc::new(MemoryUsers::default());
         let auth = AuthService::new(

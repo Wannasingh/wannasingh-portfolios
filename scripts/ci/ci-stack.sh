@@ -62,7 +62,9 @@ up() {
   [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 51)) || { echo "ci-stack: only $routines procedures" >&2; logs; exit 1; }
 
   local db_url="mysql://root:$db_pw@db:3306/wannasingh_portfolio"
-  printf 'MARIADB_URL=%s\nJWT_SECRET=%s\nCOOKIE_SECURE=false\nPUBLIC_BASE_URL=http://portfolio:3000\nLOG_FORMAT=json\nAPI_BIND_ADDR=0.0.0.0:8080\n' \
+  # PUBLIC_BASE_URL only builds the Google callback (no Google keys in CI); the API accepts
+  # http only for localhost, so the stack uses that instead of http://portfolio:3000.
+  printf 'MARIADB_URL=%s\nJWT_SECRET=%s\nCOOKIE_SECURE=false\nPUBLIC_BASE_URL=http://localhost:3000\nLOG_FORMAT=json\nAPI_BIND_ADDR=0.0.0.0:8080\n' \
     "$db_url" "$jwt" >"$tmp/api.env"
   docker run -d --name "$id-api" --network "$net" --network-alias api \
     --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges:true \
