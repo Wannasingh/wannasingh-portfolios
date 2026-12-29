@@ -1,0 +1,8 @@
+# Context is the repo root: allow only the backend and the migrations.
+*
+!backend/
+!database/mariadb/
+backend/target/
+backend/mutants.out*/
+**/*.rs.bk
+**/.env*

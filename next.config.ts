@@ -76,9 +76,7 @@ const nextConfig: NextConfig = {
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
   },
-  experimental: {
-    optimizeCss: true,
-  },
+  // experimental.optimizeCss is off: it needs `critters`, which has unfixed advisories.
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

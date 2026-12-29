@@ -1,26 +1,27 @@
+import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from "vitest";
 import { sendEmail } from '@/lib/email';
 import { toast } from 'sonner';
 
 // Mock fetch
-global.fetch = jest.fn();
+global.fetch = vi.fn();
 
 describe('sendEmail utility', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
-    jest.useFakeTimers();
+    vi.clearAllMocks();
+    vi.useFakeTimers();
   });
 
   afterEach(() => {
-    jest.useRealTimers();
+    vi.useRealTimers();
   });
 
   it('sends email successfully and calls resetForm', async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: true,
       json: async () => ({ message: 'Success' })
     });
 
-    const resetForm = jest.fn();
+    const resetForm = vi.fn();
     const formData = {
       name: 'Test',
       email: 'test@test.com',
@@ -30,7 +31,7 @@ describe('sendEmail utility', () => {
     await expect(sendEmail(formData, resetForm)).resolves.toEqual('Message sent successfully!');
     
     // Fast-forward setTimeout
-    jest.runAllTimers();
+    vi.runAllTimers();
 
     
     expect(global.fetch).toHaveBeenCalledWith('/api/send-email', expect.objectContaining({
@@ -42,11 +43,11 @@ describe('sendEmail utility', () => {
   });
 
   it('throws an error when fetch fails', async () => {
-    (global.fetch as jest.Mock).mockResolvedValue({
+    (global.fetch as Mock).mockResolvedValue({
       ok: false
     });
 
-    const resetForm = jest.fn();
+    const resetForm = vi.fn();
     const formData = {
       name: 'Test',
       email: 'test@test.com',

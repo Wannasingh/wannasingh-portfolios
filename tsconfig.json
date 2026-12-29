@@ -22,7 +22,7 @@
       "@/*": ["./src/*"],
       "three/addons/*": ["./node_modules/three/examples/jsm/*"]
     },
-    "types": ["node", "jest"],
+    "types": ["node"],
     "typeRoots": ["./node_modules/@types", "./src/types"]
   },
   "include": [

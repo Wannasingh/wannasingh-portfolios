@@ -30,6 +30,12 @@ unsafe_code = "forbid"
 unwrap_used = "warn"
 expect_used = "warn"
 
+# Argon2 is deliberately slow; optimise it in debug and test builds so suites stay fast.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

@@ -1,0 +1,26 @@
+---
+source: crates/api/tests/contract.rs
+expression: picked
+---
+[
+  [
+    "cache-control",
+    "no-store"
+  ],
+  [
+    "x-content-type-options",
+    "nosniff"
+  ],
+  [
+    "x-frame-options",
+    "DENY"
+  ],
+  [
+    "referrer-policy",
+    "no-referrer"
+  ],
+  [
+    "content-type",
+    "application/json"
+  ]
+]

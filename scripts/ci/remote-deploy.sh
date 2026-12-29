@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# PF-26: runs ON the target host (staging Osaka / prod Singapore), fed over `ssh ... bash -s`.
+# Jenkins prepends `export NAME="$(printf %s <base64> | base64 -d)"` lines, so no value is ever
+# interpolated into shell code (no quoting tricks, no injection) and none appears in `ps`:
+#   TARGET_ENV, DEPLOY_DIR, COMPOSE_PROJECT, WEB_PORT, PORTFOLIO_IMAGE, API_IMAGE, REGISTRY,
+#   DOCKER_USR, DOCKER_PSW, INFISICAL_DOMAIN, INFISICAL_PROJECT_ID,
+#   INFISICAL_UNIVERSAL_AUTH_CLIENT_ID, INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
+set -euo pipefail
+umask 077
+
+for name in TARGET_ENV DEPLOY_DIR COMPOSE_PROJECT WEB_PORT PORTFOLIO_IMAGE API_IMAGE REGISTRY \
+  DOCKER_USR DOCKER_PSW INFISICAL_DOMAIN INFISICAL_PROJECT_ID \
+  INFISICAL_UNIVERSAL_AUTH_CLIENT_ID INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET; do
+  [[ -n "${!name:-}" ]] || { echo "deploy: $name is not set" >&2; exit 1; }
+done
+case "$TARGET_ENV" in staging | prod) ;; *) echo "deploy: bad TARGET_ENV" >&2; exit 1 ;; esac
+[[ "$WEB_PORT" =~ ^30[0-9]{2}$ ]] || { echo "deploy: bad WEB_PORT" >&2; exit 1; }
+image_re='^[a-z0-9.-]+(/[a-z0-9._-]+)+:build-[0-9]+$'
+[[ "$PORTFOLIO_IMAGE" =~ $image_re && "$API_IMAGE" =~ $image_re ]] || { echo "deploy: bad image ref" >&2; exit 1; }
+
+cd "$DEPLOY_DIR"
+WEB_ENV="$(mktemp)"
+API_ENV="$(mktemp)"
+cleanup() {
+  rm -f "$WEB_ENV" "$API_ENV"
+  docker logout "$REGISTRY" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "Authenticating with Infisical (machine identity, env-only credentials)..."
+export INFISICAL_UNIVERSAL_AUTH_CLIENT_ID INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET
+INFISICAL_TOKEN="$(infisical login --method universal-auth --domain "$INFISICAL_DOMAIN" --plain --silent)"
+unset INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET INFISICAL_UNIVERSAL_AUTH_CLIENT_ID
+export INFISICAL_TOKEN
+
+export_path() {
+  infisical export --silent --domain "$INFISICAL_DOMAIN/api" --projectId "$INFISICAL_PROJECT_ID" \
+    --env "$TARGET_ENV" --path "$1"
+}
+# Next.js gets only the root; the Rust API also gets the OAuth client and the R2 keys.
+export_path / >"$WEB_ENV"
+cp "$WEB_ENV" "$API_ENV"
+export_path /Google_Auth >>"$API_ENV"
+export_path /R2 >>"$API_ENV"
+unset INFISICAL_TOKEN
+
+for key in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+  grep -q "^$key=" "$API_ENV" || { echo "deploy: $key is missing in Infisical env $TARGET_ENV" >&2; exit 1; }
+done
+if grep -qE '^(R2_|web=)' "$WEB_ENV"; then
+  echo "deploy: R2 or OAuth keys found in the Next.js env file; refusing" >&2
+  exit 1
+fi
+
+if [[ "$TARGET_ENV" == staging ]]; then
+  export STAGING_ENV_FILE="$WEB_ENV" STAGING_API_ENV_FILE="$API_ENV"
+else
+  export PRODUCTION_ENV_FILE="$WEB_ENV" PRODUCTION_API_ENV_FILE="$API_ENV"
+fi
+export PORTFOLIO_IMAGE API_IMAGE
+
+printf '%s' "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin >/dev/null
+unset DOCKER_PSW
+
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull api portfolio
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans api portfolio
+# Containers have read their env files; remove them now rather than at exit.
+rm -f "$WEB_ENV" "$API_ENV"
+
+if curl -fsS --max-time 10 "http://127.0.0.1:$WEB_PORT/api/v1/health" >/dev/null; then
+  echo "API health OK through Next.js on :$WEB_PORT"
+else
+  echo "API health check failed" >&2
+  docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml logs --tail 80 api >&2
+  exit 1
+fi
+echo "Deployed $PORTFOLIO_IMAGE and $API_IMAGE to $TARGET_ENV."

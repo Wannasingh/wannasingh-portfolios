@@ -1,3 +1,4 @@
+import { describe, it, expect } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { oauthErrorMessage, toFormErrors } from "@/features/auth/form-errors";
 

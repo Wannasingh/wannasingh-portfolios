@@ -22,6 +22,14 @@ import urllib.request
 JIRA_BASE_URL = os.environ.get("JIRA_BASE_URL", "https://sarankhtn.atlassian.net")
 GITHUB_URL = "https://github.com/Wannasingh/wannasingh-portfolios"
 KEY_PATTERN = re.compile(r"\bPF-\d+\b", re.IGNORECASE)
+
+
+def plain(text: str, limit: int = 200) -> str:
+    """Commit text is written by anyone who can push: strip Jira wiki markup (links, macros,
+    tables, mentions) so a commit message cannot inject content into the issue comment."""
+    text = re.sub(r"[\[\]{}|!~^*_+#@<>\\]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:limit]
 ICONS = {"SUCCESS": "(/)", "UNSTABLE": "(!)", "FAILURE": "(x)", "ABORTED": "(off)"}
 
 
@@ -69,7 +77,9 @@ def build_comment(args: argparse.Namespace, commits: list[tuple[str, str]]) -> s
         lines.append("")
         lines.append("*Commits*")
         for sha, body in commits[:20]:
-            subject = body.splitlines()[0] if body else ""
+            subject = plain(body.splitlines()[0] if body else "")
+            if not re.fullmatch(r"[0-9a-f]{40}", sha):
+                continue
             lines.append(f"* [{sha[:7]}|{GITHUB_URL}/commit/{sha}] {subject}")
     return "\n".join(lines)
 

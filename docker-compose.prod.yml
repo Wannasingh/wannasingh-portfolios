@@ -51,6 +51,8 @@ services:
       - APP_ENV=production
     volumes:
       - /run/mysqld:/run/mysqld
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     logging:

@@ -1,6 +1,7 @@
 /**
- * @jest-environment node
+ * @vitest-environment node
  */
+import { describe, it, expect, beforeEach, afterAll, vi, type Mock } from "vitest";
 import { POST } from '@/app/api/send-email/route';
 import { NextRequest } from 'next/server';
 import nodemailer from 'nodemailer';
@@ -10,7 +11,7 @@ const originalEnv = process.env;
 
 describe('/api/send-email POST handler', () => {
   beforeEach(() => {
-    jest.clearAllMocks();
+    vi.clearAllMocks();
     process.env = { ...originalEnv };
   });
 
@@ -30,7 +31,7 @@ describe('/api/send-email POST handler', () => {
     delete (process.env as Record<string, string | undefined>)[missingVar];
 
     const req = {
-      json: jest.fn().mockResolvedValue({
+      json: vi.fn().mockResolvedValue({
         name: 'John Doe',
         email: 'john@example.com',
         message: 'Hello'
@@ -53,7 +54,7 @@ describe('/api/send-email POST handler', () => {
     delete (process.env as Record<string, string | undefined>).EMAIL_TO;
 
     const req = {
-      json: jest.fn().mockResolvedValue({
+      json: vi.fn().mockResolvedValue({
         name: 'Jane Doe',
         email: 'jane@example.com',
         message: 'Test Message'
@@ -81,13 +82,13 @@ describe('/api/send-email POST handler', () => {
     process.env.SMTP_USER = 'user@test.com';
     process.env.SMTP_PASS = 'password';
 
-    const sendMailMock = jest.fn().mockRejectedValue(new Error('SMTP connection error'));
-    (nodemailer.createTransport as jest.Mock).mockReturnValueOnce({
+    const sendMailMock = vi.fn().mockRejectedValue(new Error('SMTP connection error'));
+    (nodemailer.createTransport as Mock).mockReturnValueOnce({
       sendMail: sendMailMock,
     });
 
     const req = {
-      json: jest.fn().mockResolvedValue({
+      json: vi.fn().mockResolvedValue({
         name: 'Jane Doe',
         email: 'jane@example.com',
         message: 'Test Message'
@@ -111,7 +112,7 @@ describe('/api/send-email POST handler', () => {
     process.env.EMAIL_TO = 'to@test.com';
 
     const req = {
-      json: jest.fn().mockResolvedValue({
+      json: vi.fn().mockResolvedValue({
         name: 'Jane Doe',
         email: 'jane@example.com',
         message: 'Test Message'
@@ -137,13 +138,13 @@ describe('/api/send-email POST handler', () => {
     process.env.SMTP_USER = 'user@test.com';
     process.env.SMTP_PASS = 'password';
 
-    const sendMailMock = jest.fn().mockRejectedValue('Some arbitrary string error');
-    (nodemailer.createTransport as jest.Mock).mockReturnValueOnce({
+    const sendMailMock = vi.fn().mockRejectedValue('Some arbitrary string error');
+    (nodemailer.createTransport as Mock).mockReturnValueOnce({
       sendMail: sendMailMock,
     });
 
     const req = {
-      json: jest.fn().mockResolvedValue({
+      json: vi.fn().mockResolvedValue({
         name: 'Jane Doe',
         email: 'jane@example.com',
         message: 'Test Message'

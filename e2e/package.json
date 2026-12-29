@@ -1,0 +1,8 @@
+{
+  "name": "wannasingh-portfolio-e2e",
+  "private": true,
+  "description": "Playwright E2E suite; Jenkins runs it in a pinned Playwright image against the CI stack.",
+  "devDependencies": {
+    "@playwright/test": "1.66.1"
+  }
+}

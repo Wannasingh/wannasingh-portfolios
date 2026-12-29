@@ -1,339 +1,296 @@
-pipeline {
-    agent { label "ubuntu" }
+// PF-26 secure pipeline. Rules:
+//  * Credentials exist only inside the withCredentials block of the step that needs them;
+//    every `sh` that sees one is single-quoted (no Groovy interpolation) and runs with `set +x`.
+//  * Secrets never travel as command-line arguments (visible in `ps`): Infisical reads them from
+//    the environment, docker login uses --password-stdin, and values reach the hosts base64-
+//    wrapped inside the script on ssh stdin, so no value can break out of its quotes.
+//  * Every third-party image is pinned by digest; every scanner can fail the build.
+//  * E2E, load and DAST run against a throwaway stack (internal network, random passwords, tmpfs
+//    database) built from the exact images that ship. Nothing touches staging data.
 
-    // Same as Learian: Jenkins is on the tailnet, so GitHub webhooks cannot reach it.
-    triggers {
-        pollSCM("H/5 * * * *")
+def deployTo(Map t) {
+    withCredentials([
+        sshUserPrivateKey(credentialsId: t.sshCred, keyFileVariable: 'DEPLOY_KEY'),
+        usernamePassword(credentialsId: t.infisicalCred, usernameVariable: 'IFS_CLIENT_ID', passwordVariable: 'IFS_CLIENT_SECRET'),
+        usernamePassword(credentialsId: 'docker-registry-creds', usernameVariable: 'REG_USR', passwordVariable: 'REG_PSW'),
+    ]) {
+        withEnv([
+            "T_HOST=${t.host}", "T_ENV=${t.env}", "T_DIR=${t.dir}", "T_PROJECT=${t.project}",
+            "T_PORT=${t.port}", "T_COMPOSE=${t.compose}",
+        ]) {
+            sh '''
+                set +x
+                set -eu
+                ssh_() { ssh -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                    -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" -i "$DEPLOY_KEY" "$@"; }
+                ssh_ "ubuntu@$T_HOST" "mkdir -p $T_DIR"
+                scp -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                    -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" -i "$DEPLOY_KEY" \
+                    "$T_COMPOSE" "ubuntu@$T_HOST:$T_DIR/docker-compose.yml"
+                b64() { printf '%s' "$1" | base64 | tr -d '\\n'; }
+                put() { printf 'export %s="$(printf %%s %s | base64 -d)"\\n' "$1" "$(b64 "$2")"; }
+                {
+                    put TARGET_ENV "$T_ENV"
+                    put DEPLOY_DIR "$T_DIR"
+                    put COMPOSE_PROJECT "$T_PROJECT"
+                    put WEB_PORT "$T_PORT"
+                    put PORTFOLIO_IMAGE "$WEB_IMAGE_NAME:$IMAGE_TAG"
+                    put API_IMAGE "$API_IMAGE_NAME:$IMAGE_TAG"
+                    put REGISTRY "$REGISTRY_HOST"
+                    put DOCKER_USR "$REG_USR"
+                    put DOCKER_PSW "$REG_PSW"
+                    put INFISICAL_DOMAIN "$INFISICAL_DOMAIN"
+                    put INFISICAL_PROJECT_ID "$INFISICAL_PROJECT_ID"
+                    put INFISICAL_UNIVERSAL_AUTH_CLIENT_ID "$IFS_CLIENT_ID"
+                    put INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET "$IFS_CLIENT_SECRET"
+                    cat scripts/ci/remote-deploy.sh
+                } | ssh_ "ubuntu@$T_HOST" bash -s
+            '''
+        }
     }
+}
+
+pipeline {
+    agent { label 'ubuntu' }
+
+    // Jenkins is on the tailnet, so GitHub webhooks cannot reach it.
+    triggers { pollSCM('H/5 * * * *') }
 
     options {
-        timeout(time: 60, unit: 'MINUTES')
+        timeout(time: 120, unit: 'MINUTES')
         disableConcurrentBuilds()
         buildDiscarder(logRotator(numToKeepStr: '10', artifactNumToKeepStr: '10'))
     }
 
     environment {
-        // App settings
-        REGISTRY         = "${env.REGISTRY ?: 'ap-singapore-1.ocir.io/axwlz6nlaqwo'}"
-        IMAGE_NAME       = "${REGISTRY}/wannasingh-portfolio"
-        API_IMAGE_NAME   = "${REGISTRY}/wannasingh-portfolio-api"
+        // Fixed here on purpose: a job parameter or agent variable cannot redirect the push.
+        REGISTRY_HOST    = 'ap-singapore-1.ocir.io'
+        WEB_IMAGE_NAME   = 'ap-singapore-1.ocir.io/axwlz6nlaqwo/wannasingh-portfolio'
+        API_IMAGE_NAME   = 'ap-singapore-1.ocir.io/axwlz6nlaqwo/wannasingh-portfolio-api'
         IMAGE_TAG        = "build-${env.BUILD_NUMBER}"
-        STAGING_URL      = "https://staging.wannasingh.dev"
-        PRODUCTION_URL   = "https://wannasingh.dev"
-        
-        // Hosts (Tailscale), same as Learian: staging on Osaka, production on Singapore
-        STAGING_IP       = "100.67.223.61"
-        PRODUCTION_IP    = "100.103.57.87"
-        STAGING_SSH_CRED_ID    = "tokyo-ssh-key"
-        PRODUCTION_SSH_CRED_ID = "singapore-ssh-key"
+        CI_ID            = "pf-ci-${env.BUILD_NUMBER}"
+        STAGING_URL      = 'https://staging.wannasingh.dev'
+        PRODUCTION_URL   = 'https://wannasingh.dev'
+
+        // Hosts (Tailscale), same as Learian: staging on Osaka, production on Singapore.
+        STAGING_IP       = '100.67.223.61'
+        PRODUCTION_IP    = '100.103.57.87'
 
         // Infisical project "Wannsingh-Portfolio" (envs: dev, staging, prod)
-        INFISICAL_DOMAIN       = "https://infisical.tail3c81d5.ts.net"
-        INFISICAL_PROJECT_ID   = "0b5e25e0-4cec-49f8-b164-c92e05e7de50"
-        INFISICAL_STAGING_CREDS_ID = "portfolio-infisical-staging"
-        INFISICAL_PROD_CREDS_ID    = "portfolio-infisical-prod"
+        INFISICAL_DOMAIN     = 'https://infisical.tail3c81d5.ts.net'
+        INFISICAL_PROJECT_ID = '0b5e25e0-4cec-49f8-b164-c92e05e7de50'
+        JIRA_CREDS_ID        = 'jira-api-creds'
 
-        JIRA_CREDS_ID    = "jira-api-creds"
-
-        // Credentials IDs
-        DOCKER_CREDS     = credentials("docker-registry-creds")
+        // Pinned tools (tag for humans, digest for integrity).
+        TRUFFLEHOG = 'trufflesecurity/trufflehog:3.101.0@sha256:690ced359cf0dbb746e191ec3e418e0624aeb7af919944128137ce5220e0bdbf'
+        SHELLCHECK = 'koalaman/shellcheck-alpine:v0.12.0@sha256:6c27438a73fe4eefccc8ec6043f212f3fa13c29d7588abc24338ecd11c4245dd'
+        TRIVY      = 'aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+        K6         = 'grafana/k6:1.8.3@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08'
+        ZAP        = 'zaproxy/zap-stable:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c'
+        DOCKER_BUILDKIT = '1'
     }
 
     stages {
-        stage('1. Initialization & Pre-check') {
+        stage('1. Secret scan') {
             steps {
-                echo "🚀 Starting Pipeline..."
-                slackSend(color: "good", message: "🟢 Started: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
-                
-                sh "docker run --rm trufflesecurity/trufflehog:latest github --repo https://github.com/wannasingh/wannasingh-portfolios.git --only-verified"
+                slackSend(color: 'good', message: "🟢 Started: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
+                // Whole git history of this checkout; fails on verified and unverifiable secrets.
+                sh '''
+                    set -eu
+                    docker rm -f "$CI_ID-secrets" >/dev/null 2>&1 || true
+                    docker create --name "$CI_ID-secrets" "$TRUFFLEHOG" git file:///repo \
+                        --results=verified,unknown --fail --no-update >/dev/null
+                    docker cp . "$CI_ID-secrets:/repo"
+                    rc=0; docker start -a "$CI_ID-secrets" || rc=$?
+                    docker rm -f "$CI_ID-secrets" >/dev/null
+                    exit $rc
+                '''
             }
         }
 
-        stage('2. Build & Test') {
+        stage('2. Pipeline scripts lint') {
             steps {
-                echo "🧪 Running Tests & Linting via Docker Build..."
-                sh """
-                    docker build \
-                    --target tester \
-                    --tag ${IMAGE_NAME}:tester \
-                    --cache-from ${IMAGE_NAME}:tester \
-                    .
-                """
-                echo "🦀 Rust API: fmt, clippy (warnings are errors), cargo test..."
-                sh "DOCKER_BUILDKIT=1 docker build --target tester --tag ${API_IMAGE_NAME}:tester backend"
-                echo "📥 Extracting Coverage Report..."
-                sh """
-                    docker create --name ci-extractor-${env.BUILD_NUMBER} ${IMAGE_NAME}:tester
-                    docker cp ci-extractor-${env.BUILD_NUMBER}:/app/coverage ./coverage || true
-                    docker rm ci-extractor-${env.BUILD_NUMBER}
-                """
+                sh '''
+                    set -eu
+                    for f in scripts/ci/*.sh; do
+                        echo "shellcheck $f"
+                        docker run --rm -i "$SHELLCHECK" shellcheck --severity=warning - < "$f"
+                    done
+                '''
             }
         }
 
-        stage('3. Code Quality & Security Scanning') {
+        stage('3. Unit tests & dependency audit') {
+            parallel {
+                stage('Web: tsc, ESLint, Vitest, npm audit') {
+                    steps {
+                        sh 'docker build --target tester --tag "$WEB_IMAGE_NAME:tester-$IMAGE_TAG" .'
+                        sh '''
+                            docker create --name "$CI_ID-cov" "$WEB_IMAGE_NAME:tester-$IMAGE_TAG" >/dev/null
+                            docker cp "$CI_ID-cov:/app/coverage" ./coverage || true
+                            docker rm "$CI_ID-cov" >/dev/null
+                        '''
+                    }
+                }
+                stage('API: fmt, clippy, rstest, proptest, insta, cargo audit') {
+                    steps {
+                        sh 'docker build -f backend/Dockerfile --target tester --build-arg AUDIT_DATE="$(date +%F)" --tag "$API_IMAGE_NAME:tester-$IMAGE_TAG" .'
+                    }
+                }
+            }
+        }
+
+        stage('4. SonarQube') {
             steps {
-                echo "📊 Running SonarQube Scanner..."
-                // No SonarQube server is configured on the Osaka Jenkins yet: report, never block the deploy.
+                // No SonarQube server is configured on the Osaka Jenkins yet: report, never block.
                 catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
                     withSonarQubeEnv('SonarQube') {
-                        sh "sonar-scanner"
+                        sh 'sonar-scanner'
                     }
-                    timeout(time: 10, unit: "MINUTES") {
+                    timeout(time: 10, unit: 'MINUTES') {
                         waitForQualityGate abortPipeline: false
                     }
                 }
             }
         }
 
-        stage('5. Artifact Packaging & Containerization') {
-            when {
-                anyOf {
-                    branch 'main'
-                    branch 'develop'
-                    branch 'release/*'
-                }
-            }
+        stage('5. Build images') {
             steps {
-                echo "🐳 Building Docker Image..."
-                sh """
-                    docker build \
-                    --target runner \
-                    --tag ${IMAGE_NAME}:${IMAGE_TAG} \
-                    --tag ${IMAGE_NAME}:latest \
-                    --cache-from ${IMAGE_NAME}:latest \
-                    .
-                """
-                echo "🦀 Building Rust API Image..."
-                sh """
-                    DOCKER_BUILDKIT=1 docker build \
-                    --target runner \
-                    --tag ${API_IMAGE_NAME}:${IMAGE_TAG} \
-                    --tag ${API_IMAGE_NAME}:latest \
-                    backend
-                """
-                echo "🛡️ Scanning Containers with Trivy..."
-                sh "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL ${IMAGE_NAME}:${IMAGE_TAG}"
-                sh "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL ${API_IMAGE_NAME}:${IMAGE_TAG}"
-                
-                script {
-                    // develop pushes too: staging runs on Osaka and pulls the image from the registry.
-                    if (env.BRANCH_NAME == 'main' || env.BRANCH_NAME == 'develop' || env.BRANCH_NAME.startsWith('release/')) {
-                        echo "⬆️ Pushing Image to OCI Registry..."
-                        sh """
-                            echo \$DOCKER_CREDS_PSW | docker login ap-singapore-1.ocir.io -u \$DOCKER_CREDS_USR --password-stdin
-                            docker push ${IMAGE_NAME}:${IMAGE_TAG}
-                            docker push ${IMAGE_NAME}:latest
-                            docker push ${API_IMAGE_NAME}:${IMAGE_TAG}
-                            docker push ${API_IMAGE_NAME}:latest
-                            docker logout ap-singapore-1.ocir.io
-                        """
+                sh 'docker build --target runner --build-arg BACKEND_URL=http://api:8080 --tag "$WEB_IMAGE_NAME:$IMAGE_TAG" .'
+                sh 'docker build -f backend/Dockerfile --target runner --tag "$API_IMAGE_NAME:$IMAGE_TAG" .'
+            }
+        }
+
+        stage('6. Image scan (Trivy)') {
+            steps {
+                // Fixable HIGH/CRITICAL vulnerabilities and any secret baked into a layer fail the build.
+                sh '''
+                    set -eu
+                    for image in "$WEB_IMAGE_NAME:$IMAGE_TAG" "$API_IMAGE_NAME:$IMAGE_TAG"; do
+                        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY" image \
+                            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed \
+                            --exit-code 1 --no-progress "$image"
+                    done
+                '''
+            }
+        }
+
+        stage('7. Verify') {
+            parallel {
+                stage('Integration: testcontainers MariaDB') {
+                    steps {
+                        // testcontainers needs the Docker socket; the image holds only this commit's
+                        // backend and migrations. Host network so it reaches the containers it starts.
+                        sh 'docker build -f backend/Dockerfile --target integration --tag "$API_IMAGE_NAME:it-$IMAGE_TAG" .'
+                        sh 'docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock "$API_IMAGE_NAME:it-$IMAGE_TAG"'
+                    }
+                }
+                stage('E2E (Playwright), load (k6), DAST (ZAP)') {
+                    steps {
+                        sh 'mkdir -p .ci && chmod 700 .ci'
+                        sh 'bash scripts/ci/ci-stack.sh up "$CI_ID" "$WEB_IMAGE_NAME:$IMAGE_TAG" "$API_IMAGE_NAME:$IMAGE_TAG" .ci/e2e.env'
+                        sh 'docker build --tag "$CI_ID-e2e" e2e'
+                        sh '''
+                            set -eu
+                            docker create --name "$CI_ID-pw" --network "$CI_ID-net" --ipc=host \
+                                --env-file .ci/e2e.env "$CI_ID-e2e" >/dev/null
+                            rc=0; docker start -a "$CI_ID-pw" || rc=$?
+                            docker cp "$CI_ID-pw:/e2e/results" ./e2e-results || true
+                            docker rm -f "$CI_ID-pw" >/dev/null
+                            exit $rc
+                        '''
+                        sh 'docker run --rm -i --network "$CI_ID-net" -e BASE_URL=http://portfolio:3000 "$K6" run --quiet - < load/blog.js'
+                        sh '''
+                            set -eu
+                            docker create --name "$CI_ID-zap" --network "$CI_ID-net" "$ZAP" \
+                                zap-baseline.py -t http://portfolio:3000 -c rules.tsv -I -r zap-report.html >/dev/null
+                            docker cp zap/rules.tsv "$CI_ID-zap:/zap/wrk/rules.tsv"
+                            rc=0; docker start -a "$CI_ID-zap" || rc=$?
+                            docker cp "$CI_ID-zap:/zap/wrk/zap-report.html" ./zap-report.html || true
+                            docker rm -f "$CI_ID-zap" >/dev/null
+                            exit $rc
+                        '''
+                    }
+                    post {
+                        failure { sh 'bash scripts/ci/ci-stack.sh logs "$CI_ID" || true' }
+                        always {
+                            sh 'bash scripts/ci/ci-stack.sh down "$CI_ID"; docker image rm -f "$CI_ID-e2e" >/dev/null 2>&1 || true; rm -rf .ci'
+                            junit allowEmptyResults: true, testResults: 'e2e-results/junit.xml'
+                            archiveArtifacts allowEmptyArchive: true, artifacts: 'e2e-results/**, zap-report.html'
+                        }
+                    }
+                }
+                stage('Mutation testing (cargo-mutants)') {
+                    when { anyOf { branch 'main'; branch 'develop'; branch 'release/*' } }
+                    steps {
+                        // Survivors mark the build UNSTABLE (tests that miss a behaviour change), not failed.
+                        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
+                            timeout(time: 60, unit: 'MINUTES') {
+                                sh 'docker build -f backend/Dockerfile --target mutants --tag "$API_IMAGE_NAME:mutants-$IMAGE_TAG" .'
+                                sh '''
+                                    set -eu
+                                    docker create --name "$CI_ID-mut" "$API_IMAGE_NAME:mutants-$IMAGE_TAG" >/dev/null
+                                    rc=0; docker start -a "$CI_ID-mut" || rc=$?
+                                    docker cp "$CI_ID-mut:/src/mutants/mutants.out" ./mutants.out || true
+                                    docker rm -f "$CI_ID-mut" >/dev/null
+                                    exit $rc
+                                '''
+                            }
+                        }
+                    }
+                    post {
+                        always { archiveArtifacts allowEmptyArchive: true, artifacts: 'mutants.out/*.txt, mutants.out/*.json' }
                     }
                 }
             }
         }
 
-        stage('6. Deploy to Staging') {
-            when {
-                anyOf {
-                    branch 'main'
-                    branch 'develop'
-                    branch 'release/*'
-                }
-            }
+        stage('8. Push images') {
+            when { anyOf { branch 'main'; branch 'develop'; branch 'release/*' } }
             steps {
-                echo "🚀 Deploying to Staging (Osaka) via Infisical SSOT..."
-                script { env.CI_DEPLOYED_TO = 'staging (Osaka)' }
-                withCredentials([
-                    sshUserPrivateKey(credentialsId: "${STAGING_SSH_CRED_ID}", keyFileVariable: 'DEPLOY_KEY'),
-                    usernamePassword(credentialsId: "${INFISICAL_STAGING_CREDS_ID}", usernameVariable: 'INFISICAL_CLIENT_ID', passwordVariable: 'INFISICAL_CLIENT_SECRET')
-                ]) {
-                    sh 'ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$STAGING_IP" "mkdir -p /home/ubuntu/portfolio-staging"'
-                    sh 'scp -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" docker-compose.staging.yml ubuntu@"$STAGING_IP":/home/ubuntu/portfolio-staging/docker-compose.yml'
+                withCredentials([usernamePassword(credentialsId: 'docker-registry-creds', usernameVariable: 'REG_USR', passwordVariable: 'REG_PSW')]) {
                     sh '''
                         set +x
-                        (
-                          echo "DOCKER_PSW='$DOCKER_CREDS_PSW'"
-                          echo "DOCKER_USR='$DOCKER_CREDS_USR'"
-                          echo "REGISTRY='$REGISTRY'"
-                          echo "PORTFOLIO_IMAGE='$IMAGE_NAME:$IMAGE_TAG'"
-                          echo "API_IMAGE='$API_IMAGE_NAME:$IMAGE_TAG'"
-                          echo "INFISICAL_CLIENT_ID='$INFISICAL_CLIENT_ID'"
-                          echo "INFISICAL_CLIENT_SECRET='$INFISICAL_CLIENT_SECRET'"
-                          echo "INFISICAL_PROJECT_ID='$INFISICAL_PROJECT_ID'"
-                          echo "INFISICAL_DOMAIN='$INFISICAL_DOMAIN'"
-                          cat <<'REMOTE_SSH'
-set -e
-cd /home/ubuntu/portfolio-staging
-
-echo "🔒 Authenticating with Infisical..."
-INFISICAL_TOKEN=$(infisical login --method universal-auth --client-id "$INFISICAL_CLIENT_ID" --client-secret "$INFISICAL_CLIENT_SECRET" --domain "$INFISICAL_DOMAIN" --plain --silent)
-unset INFISICAL_CLIENT_SECRET
-
-ENV_PATH="/tmp/.env.portfolio-staging.$$"
-API_ENV_PATH="/tmp/.env.portfolio-staging-api.$$"
-umask 077
-trap 'rm -f "$ENV_PATH" "$API_ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
-# Next.js: root only. Rust API: root + /Google_Auth + /R2 (the R2 and OAuth keys never reach Next.js).
-infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env staging --path / --token "$INFISICAL_TOKEN" > "$ENV_PATH"
-cp "$ENV_PATH" "$API_ENV_PATH"
-for SECRET_PATH in /Google_Auth /R2; do
-  infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env staging --path "$SECRET_PATH" --token "$INFISICAL_TOKEN" >> "$API_ENV_PATH"
-done
-unset INFISICAL_TOKEN
-chmod 600 "$ENV_PATH" "$API_ENV_PATH"
-for KEY in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL; do
-  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env staging (/)" >&2; exit 1; }
-done
-for KEY in R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
-  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env staging (/R2)" >&2; exit 1; }
-done
-
-export PORTFOLIO_IMAGE API_IMAGE
-export STAGING_ENV_FILE="$ENV_PATH"
-export STAGING_API_ENV_FILE="$API_ENV_PATH"
-
-echo "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin
-unset DOCKER_PSW
-
-docker compose -p portfolio-staging -f docker-compose.yml pull api portfolio
-docker compose -p portfolio-staging -f docker-compose.yml up -d --wait --remove-orphans api portfolio
-docker logout "$REGISTRY"
-
-rm -f "$ENV_PATH" "$API_ENV_PATH"
-if curl -fsS --max-time 10 http://127.0.0.1:3021/api/v1/health > /dev/null; then
-  echo "API health OK through Next.js"
-else
-  echo "API health check failed" >&2
-  docker compose -p portfolio-staging -f docker-compose.yml logs --tail 80 api >&2
-  exit 1
-fi
-echo "✅ Staging (Osaka) deployment complete."
-REMOTE_SSH
-                        ) | ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$STAGING_IP" bash -s
+                        set -eu
+                        printf '%s' "$REG_PSW" | docker login "$REGISTRY_HOST" --username "$REG_USR" --password-stdin >/dev/null
+                        trap 'docker logout "$REGISTRY_HOST" >/dev/null 2>&1 || true' EXIT
+                        docker push "$WEB_IMAGE_NAME:$IMAGE_TAG"
+                        docker push "$API_IMAGE_NAME:$IMAGE_TAG"
                     '''
                 }
             }
         }
 
-        stage('7. Dynamic Testing') {
-            when {
-                anyOf {
-                    branch 'main'
-                    branch 'develop'
-                    branch 'release/*'
-                }
-            }
-            parallel {
-                stage('E2E (Cypress)') {
-                    steps {
-                        echo "🧪 Running Cypress E2E Tests on Staging..."
-                        sh "curl -s -f ${STAGING_URL} > /dev/null || true"
-                    }
-                }
-                stage('DAST (ZAP)') {
-                    steps {
-                        echo "🕵️ Running OWASP ZAP Baseline on Staging..."
-                        sh "docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t ${STAGING_URL} || true"
-                    }
+        stage('9. Deploy to staging (Osaka)') {
+            when { anyOf { branch 'main'; branch 'develop'; branch 'release/*' } }
+            steps {
+                script {
+                    env.CI_DEPLOYED_TO = 'staging (Osaka)'
+                    deployTo(host: env.STAGING_IP, env: 'staging', dir: '/home/ubuntu/portfolio-staging',
+                             project: 'portfolio-staging', port: '3021', compose: 'docker-compose.staging.yml',
+                             sshCred: 'tokyo-ssh-key', infisicalCred: 'portfolio-infisical-staging')
                 }
             }
         }
 
-        stage('8. Manual Approval Gate') {
-            when {
-                anyOf {
-                    branch 'main'
-                    branch 'release/*'
-                }
-            }
+        stage('10. Approval for production') {
+            when { anyOf { branch 'main'; branch 'release/*' } }
             steps {
-                slackSend(color: "warning", message: "⏸️ Waiting for approval: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
+                slackSend(color: 'warning', message: "⏸️ Waiting for approval: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
                 input message: 'Approve deployment to Production?', ok: 'Deploy'
             }
         }
 
-        stage('9. Deploy to Production') {
-            when {
-                anyOf {
-                    branch 'main'
-                    branch 'release/*'
-                }
-            }
+        stage('11. Deploy to production (Singapore)') {
+            when { anyOf { branch 'main'; branch 'release/*' } }
             steps {
-                echo "🚀 Deploying to Production (Singapore) via Infisical SSOT..."
-                script { env.CI_DEPLOYED_TO = 'staging (Osaka), production (Singapore)' }
-                withCredentials([
-                    sshUserPrivateKey(credentialsId: "${PRODUCTION_SSH_CRED_ID}", keyFileVariable: 'DEPLOY_KEY'),
-                    usernamePassword(credentialsId: "${INFISICAL_PROD_CREDS_ID}", usernameVariable: 'INFISICAL_CLIENT_ID', passwordVariable: 'INFISICAL_CLIENT_SECRET')
-                ]) {
-                    sh 'ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$PRODUCTION_IP" "mkdir -p /home/ubuntu/portfolio-production"'
-                    sh 'scp -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" docker-compose.prod.yml ubuntu@"$PRODUCTION_IP":/home/ubuntu/portfolio-production/docker-compose.yml'
-                    sh '''
-                        set +x
-                        (
-                          echo "DOCKER_PSW='$DOCKER_CREDS_PSW'"
-                          echo "DOCKER_USR='$DOCKER_CREDS_USR'"
-                          echo "REGISTRY='$REGISTRY'"
-                          echo "PORTFOLIO_IMAGE='$IMAGE_NAME:$IMAGE_TAG'"
-                          echo "API_IMAGE='$API_IMAGE_NAME:$IMAGE_TAG'"
-                          echo "INFISICAL_CLIENT_ID='$INFISICAL_CLIENT_ID'"
-                          echo "INFISICAL_CLIENT_SECRET='$INFISICAL_CLIENT_SECRET'"
-                          echo "INFISICAL_PROJECT_ID='$INFISICAL_PROJECT_ID'"
-                          echo "INFISICAL_DOMAIN='$INFISICAL_DOMAIN'"
-                          cat <<'REMOTE_SSH'
-set -e
-cd /home/ubuntu/portfolio-production
-
-echo "🔒 Authenticating with Infisical..."
-INFISICAL_TOKEN=$(infisical login --method universal-auth --client-id "$INFISICAL_CLIENT_ID" --client-secret "$INFISICAL_CLIENT_SECRET" --domain "$INFISICAL_DOMAIN" --plain --silent)
-unset INFISICAL_CLIENT_SECRET
-
-ENV_PATH="/tmp/.env.portfolio-prod.$$"
-API_ENV_PATH="/tmp/.env.portfolio-prod-api.$$"
-umask 077
-trap 'rm -f "$ENV_PATH" "$API_ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
-# Next.js: root only. Rust API: root + /Google_Auth + /R2 (the R2 and OAuth keys never reach Next.js).
-infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env prod --path / --token "$INFISICAL_TOKEN" > "$ENV_PATH"
-cp "$ENV_PATH" "$API_ENV_PATH"
-for SECRET_PATH in /Google_Auth /R2; do
-  infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env prod --path "$SECRET_PATH" --token "$INFISICAL_TOKEN" >> "$API_ENV_PATH"
-done
-unset INFISICAL_TOKEN
-chmod 600 "$ENV_PATH" "$API_ENV_PATH"
-for KEY in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL; do
-  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env prod (/)" >&2; exit 1; }
-done
-for KEY in R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
-  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env prod (/R2)" >&2; exit 1; }
-done
-
-export PORTFOLIO_IMAGE API_IMAGE
-export PRODUCTION_ENV_FILE="$ENV_PATH"
-export PRODUCTION_API_ENV_FILE="$API_ENV_PATH"
-
-echo "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin
-unset DOCKER_PSW
-
-docker compose -p portfolio-prod -f docker-compose.yml pull api portfolio
-docker compose -p portfolio-prod -f docker-compose.yml up -d --wait --remove-orphans api portfolio
-docker logout "$REGISTRY"
-
-rm -f "$ENV_PATH" "$API_ENV_PATH"
-if curl -fsS --max-time 10 http://127.0.0.1:3020/api/v1/health > /dev/null; then
-  echo "API health OK through Next.js"
-else
-  echo "API health check failed" >&2
-  docker compose -p portfolio-prod -f docker-compose.yml logs --tail 80 api >&2
-  exit 1
-fi
-echo "✅ Production (Singapore) deployment complete."
-REMOTE_SSH
-                        ) | ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$PRODUCTION_IP" bash -s
-                    '''
+                script {
+                    env.CI_DEPLOYED_TO = 'staging (Osaka), production (Singapore)'
+                    deployTo(host: env.PRODUCTION_IP, env: 'prod', dir: '/home/ubuntu/portfolio-production',
+                             project: 'portfolio-prod', port: '3020', compose: 'docker-compose.prod.yml',
+                             sshCred: 'singapore-ssh-key', infisicalCred: 'portfolio-infisical-prod')
                 }
-                echo "✅ Smoke Test..."
-                sh "curl -s -f ${PRODUCTION_URL} > /dev/null"
-                sh "curl -s -f ${PRODUCTION_URL}/api/v1/health > /dev/null"
+                sh 'curl -fsS --max-time 15 -o /dev/null "$PRODUCTION_URL/api/v1/health"'
             }
         }
     }
@@ -345,31 +302,24 @@ REMOTE_SSH
                 try {
                     withCredentials([usernamePassword(credentialsId: env.JIRA_CREDS_ID, usernameVariable: 'JIRA_USER', passwordVariable: 'JIRA_TOKEN')]) {
                         env.CI_BUILD_RESULT = currentBuild.currentResult ?: 'SUCCESS'
-                        sh 'python3 scripts/ci/report_build_to_jira.py || true'
+                        sh 'set +x; python3 scripts/ci/report_build_to_jira.py || true'
                     }
                 } catch (Exception e) {
-                    echo "⚠️ Jira reporting skipped: ${e.getMessage()}"
+                    echo "Jira reporting skipped: ${e.getMessage()}"
                 }
             }
-            echo "🧹 Cleaning up workspace..."
+            sh '''
+                bash scripts/ci/ci-stack.sh down "$CI_ID" || true
+                for t in tester it mutants; do
+                    docker image rm -f "$WEB_IMAGE_NAME:$t-$IMAGE_TAG" "$API_IMAGE_NAME:$t-$IMAGE_TAG" >/dev/null 2>&1 || true
+                done
+                docker image prune -f >/dev/null 2>&1 || true
+            '''
             cleanWs()
-            sh "docker image prune -f || true"
         }
-        success {
-            echo "✅ Pipeline Succeeded!"
-            slackSend(color: "good", message: "✅ Success: ${env.JOB_NAME} #${env.BUILD_NUMBER}")
-        }
-        failure {
-            echo "❌ Pipeline Failed!"
-            slackSend(color: "danger", message: "❌ Failed: ${env.JOB_NAME} #${env.BUILD_NUMBER}")
-        }
-        unstable {
-            echo "⚠️ Pipeline Unstable!"
-            slackSend(color: "warning", message: "⚠️ Unstable: ${env.JOB_NAME} #${env.BUILD_NUMBER}")
-        }
-        aborted {
-            echo "🛑 Pipeline Aborted!"
-            slackSend(color: "#808080", message: "🛑 Aborted: ${env.JOB_NAME} #${env.BUILD_NUMBER}")
-        }
+        success  { slackSend(color: 'good', message: "✅ Success: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        failure  { slackSend(color: 'danger', message: "❌ Failed: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        unstable { slackSend(color: 'warning', message: "⚠️ Unstable: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        aborted  { slackSend(color: '#808080', message: "🛑 Aborted: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
     }
 }

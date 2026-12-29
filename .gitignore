@@ -52,3 +52,6 @@ database/oracle_migrations/save_secrets.js
 
 # Rust backend build output
 /backend/target/
+/e2e/results/
+/backend/mutants.out*/
+__pycache__/

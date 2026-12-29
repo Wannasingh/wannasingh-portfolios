@@ -1,5 +1,5 @@
 # Base stage for shared settings
-FROM node:20-alpine AS base
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 WORKDIR /app
 
 # 1. Install Dependencies
@@ -15,11 +15,12 @@ COPY . .
 # We generally set standard ones here, but secrets must be passed at build time or runtime.
 ENV NEXT_TELEMETRY_DISABLED 1
 RUN npm ci
-# Run tests and linting
+# Typecheck, lint, Vitest unit tests (with coverage for SonarQube)
 RUN npx tsc --noEmit
 RUN npm run lint
 RUN npm run test:ci
-RUN npm audit --audit-level=high || true
+# Production dependencies must have no high or critical advisories.
+RUN npm audit --omit=dev --audit-level=high
 
 # 3. Production Builder
 FROM base AS builder

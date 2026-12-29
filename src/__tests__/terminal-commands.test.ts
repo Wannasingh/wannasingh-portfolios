@@ -1,5 +1,6 @@
-jest.mock("@/app/lib/api-client", () => ({ db: {} }));
-jest.mock("@/lib/api/endpoints", () => ({ blogApi: {} }));
+import { describe, it, expect, vi } from "vitest";
+vi.mock("@/app/lib/api-client", () => ({ db: {} }));
+vi.mock("@/lib/api/endpoints", () => ({ blogApi: {} }));
 
 import { complete, cwdFor, findCommand, tokenize, type CommandContext } from "@/features/terminal/commands";
 
@@ -10,11 +11,11 @@ function ctx(overrides: Partial<CommandContext> = {}): CommandContext {
     theme: "ink",
     startedAt: Date.now(),
     history: [],
-    navigate: jest.fn(),
-    setTheme: jest.fn(),
-    clear: jest.fn(),
-    close: jest.fn(),
-    remember: jest.fn(),
+    navigate: vi.fn(),
+    setTheme: vi.fn(),
+    clear: vi.fn(),
+    close: vi.fn(),
+    remember: vi.fn(),
     recall: () => [],
     ...overrides,
   };

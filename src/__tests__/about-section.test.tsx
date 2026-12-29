@@ -1,11 +1,12 @@
+import { describe, it, expect, vi } from "vitest";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import type { Experience, Profile } from "@/app/lib/api-client";
 import { AboutSection, DEFAULT_BIO } from "@/features/profile/about-section";
 
-jest.mock("next/image", () => ({
+vi.mock("next/image", () => ({
   __esModule: true,
-  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- test double for next/image
+  // eslint-disable-next-line @next/next/no-img-element -- test double for next/image
   default: (props: { alt: string }) => <img alt={props.alt} />,
 }));
 
