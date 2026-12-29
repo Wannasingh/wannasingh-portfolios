@@ -64,8 +64,9 @@ export default function RootLayout({
       <body className={`${inter.className} ${inter.variable} ${mono.variable} min-h-screen bg-background text-foreground antialiased`}>
         <ThemeProvider
             attribute="class"
-            defaultTheme="dark"
-            forcedTheme="dark"
+            defaultTheme="ink"
+            themes={["ink", "paper", "blueprint", "terminal"]}
+            enableSystem={false}
             disableTransitionOnChange
           >
           <ClientLayout>

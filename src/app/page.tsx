@@ -8,6 +8,7 @@ import type { Page, PostSummary } from "@/lib/api/types";
 import { Row, Section } from "@/components/home/section";
 import { DataWall } from "@/components/home/data-wall";
 import { WorkTable, type WorkItem } from "@/components/home/work-table";
+import { HomeSidebarPanel } from "@/components/home/home-sidebar-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -75,20 +76,11 @@ export default async function Home() {
   const jobs = experiences.filter((e) => e.type === "work");
 
   return (
-    <div className="mx-auto max-w-2xl px-6 text-[13px]">
+    <div className="mx-auto w-full max-w-2xl px-6 text-[13px]">
+      <HomeSidebarPanel name={profile.name} role={profile.role} />
+
       {/* ── Intro ── */}
-      <section className="pb-24 pt-16 sm:pt-24">
-        <div className="mb-20 leading-tight">
-          <p className="text-foreground">{profile.name}</p>
-          <p className="text-muted-foreground">{profile.role}</p>
-          <p className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-live opacity-60" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-live" />
-            </span>
-            Available for work
-          </p>
-        </div>
+      <section className="pb-24 pt-16 sm:pt-28">
         <h1 className="max-w-xl text-[22px] font-normal leading-[1.35] tracking-[-0.01em] text-foreground sm:text-[26px]">
           I build full-stack products and keep the databases under them fast and alive — from schema
           to Galera cluster. If you&apos;d like to work together, email me at{" "}

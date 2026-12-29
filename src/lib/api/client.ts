@@ -17,7 +17,7 @@ export class ApiError extends Error {
 
   /** True when the backend could not be reached at all (dev: not started yet). */
   get unreachable(): boolean {
-    return this.status === 0 || this.status === 502 || this.status === 503 || this.status === 504;
+    return this.code === "unreachable" || this.status === 502 || this.status === 503 || this.status === 504;
   }
 }
 
@@ -81,6 +81,11 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
     if (isErrorBody(payload)) {
       const { code, message, fields } = payload.error;
       throw new ApiError(response.status, code, message, fields);
+    }
+    // The Rust API always answers with an ApiErrorBody. A bare 5xx comes from the Next.js proxy
+    // when the backend is not listening, so report it as unreachable.
+    if (response.status >= 500) {
+      throw new ApiError(response.status, "unreachable", "The server could not be reached. Please try again.");
     }
     throw new ApiError(response.status, "http_error", `Request failed (${response.status})`);
   }
