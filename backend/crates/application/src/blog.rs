@@ -1069,6 +1069,9 @@ fn category_error(error: CategoryWriteError) -> AppError {
 }
 
 #[cfg(test)]
+mod service_tests;
+
+#[cfg(test)]
 mod tests {
     use chrono::{Duration, TimeZone};
 

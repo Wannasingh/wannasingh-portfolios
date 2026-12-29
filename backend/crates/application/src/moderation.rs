@@ -245,6 +245,9 @@ fn own_content() -> AppError {
 }
 
 #[cfg(test)]
+mod service_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

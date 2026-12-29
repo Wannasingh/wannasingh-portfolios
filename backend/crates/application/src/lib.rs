@@ -9,5 +9,7 @@ pub mod error;
 pub mod media;
 pub mod moderation;
 pub mod ports;
+#[cfg(test)]
+mod test_support;
 
 pub use error::{AppError, InfraError, OAuthFailure};
