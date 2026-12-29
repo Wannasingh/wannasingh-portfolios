@@ -108,16 +108,20 @@ impl Config {
             });
         }
 
-        let google = match (read("GOOGLE_CLIENT_ID"), read("GOOGLE_CLIENT_SECRET")) {
-            (None, None) => None,
-            (Some(client_id), Some(client_secret)) => Some(GoogleConfig {
-                client_id,
-                client_secret,
-                redirect_uri: format!("{public_base_url}{GOOGLE_CALLBACK_PATH}"),
-            }),
+        let credentials = match (read("GOOGLE_CLIENT_ID"), read("GOOGLE_CLIENT_SECRET")) {
+            (Some(id), Some(secret)) => Some((id, secret)),
             (Some(_), None) => return Err(ConfigError::Missing("GOOGLE_CLIENT_SECRET")),
             (None, Some(_)) => return Err(ConfigError::Missing("GOOGLE_CLIENT_ID")),
+            // Infisical folder /Google_Auth holds Google's client file under the key `web`.
+            (None, None) => read(GOOGLE_CLIENT_JSON)
+                .map(|json| google_client_json(&json))
+                .transpose()?,
         };
+        let google = credentials.map(|(client_id, client_secret)| GoogleConfig {
+            client_id,
+            client_secret,
+            redirect_uri: format!("{public_base_url}{GOOGLE_CALLBACK_PATH}"),
+        });
 
         Ok(Self {
             public_base_url,
@@ -130,6 +134,33 @@ impl Config {
             cookie_secure,
             db_max_connections,
         })
+    }
+}
+
+/// Name of the variable holding the client file downloaded from Google Cloud Console.
+pub const GOOGLE_CLIENT_JSON: &str = "web";
+
+/// `client_id` and `client_secret` from Google's client file, with or without its
+/// `{"web": {...}}` wrapper. Errors never include the secret.
+fn google_client_json(raw: &str) -> Result<(String, String), ConfigError> {
+    let invalid = |reason: &str| ConfigError::Invalid {
+        name: GOOGLE_CLIENT_JSON,
+        reason: reason.to_owned(),
+    };
+    let value: serde_json::Value = serde_json::from_str(raw)
+        .map_err(|_| invalid("not valid JSON (expected Google's OAuth client file)"))?;
+    let client = value.get("web").unwrap_or(&value);
+    let field = |name: &str| {
+        client
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    match (field("client_id"), field("client_secret")) {
+        (Some(id), Some(secret)) => Ok((id, secret)),
+        _ => Err(invalid("missing client_id or client_secret")),
     }
 }
 
@@ -227,6 +258,38 @@ mod tests {
         let mut insecure = base.to_vec();
         insecure.push(("PUBLIC_BASE_URL", "http://wannasingh.dev"));
         assert!(Config::from_lookup(lookup(&insecure)).is_err());
+    }
+
+    #[test]
+    fn google_client_file_from_infisical() {
+        let base = [
+            ("MARIADB_URL", "mariadb://u:p@h/db"),
+            ("JWT_SECRET", SECRET),
+        ];
+        for json in [
+            r#"{"client_id":"abc.apps.googleusercontent.com","project_id":"wannasingh","client_secret":"GOCSPX-x"}"#,
+            r#"{"web":{"client_id":"abc.apps.googleusercontent.com","client_secret":"GOCSPX-x"}}"#,
+        ] {
+            let mut vars = base.to_vec();
+            vars.push(("web", json));
+            let google = Config::from_lookup(lookup(&vars))
+                .expect("valid")
+                .google
+                .expect("google");
+            assert_eq!(google.client_id, "abc.apps.googleusercontent.com");
+            assert_eq!(google.client_secret, "GOCSPX-x");
+        }
+
+        let mut broken = base.to_vec();
+        broken.push(("web", r#"{"client_id":"abc","client_secret":"GOCSPX-leak"#));
+        let err = Config::from_lookup(lookup(&broken))
+            .expect_err("invalid")
+            .to_string();
+        assert!(!err.contains("GOCSPX"), "{err}");
+
+        let mut missing = base.to_vec();
+        missing.push(("web", r#"{"client_id":"abc"}"#));
+        assert!(Config::from_lookup(lookup(&missing)).is_err());
     }
 
     #[test]
