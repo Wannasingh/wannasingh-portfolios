@@ -30,6 +30,8 @@ const OAUTH_MESSAGES: Record<string, string> = {
   oauth_unverified_email: "Google has not verified that email address.",
   oauth_already_linked:
     "That Google account is already linked to another account.",
+  oauth_email_in_use:
+    "An account with a password already uses this e-mail. Log in with your password, then link Google from your account page.",
 };
 
 export function oauthErrorMessage(code: string | null): string | null {

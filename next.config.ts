@@ -1,6 +1,54 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV !== "production";
+
+// PF-15: one policy for every page. Next.js needs inline scripts (no nonce yet) and eval in
+// dev only; everything else loads from this origin. Images may also come from the legacy
+// https hosts above. No page can be framed, and forms only post back here.
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  `connect-src 'self'${isDev ? " ws: http://127.0.0.1:8080" : ""}`,
+  "media-src 'self'",
+  "object-src 'none'",
+  "frame-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  ...(isDev ? [] : ["upgrade-insecure-requests"]),
+].join("; ");
+
+const securityHeaders = [
+  { key: "Content-Security-Policy", value: contentSecurityPolicy },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  ...(isDev
+    ? []
+    : [
+        {
+          key: "Strict-Transport-Security",
+          value: "max-age=63072000; includeSubDomains",
+        },
+      ]),
+];
+
+// Signed-in pages: never cached by a browser or proxy, never indexed.
+const privateHeaders = [
+  { key: "Cache-Control", value: "private, no-store" },
+  { key: "X-Robots-Tag", value: "noindex, nofollow" },
+];
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   images: {
     remotePatterns: [
       {
@@ -25,21 +73,26 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  env: {
-    SMTP_HOST: process.env.SMTP_HOST,
-    SMTP_PORT: process.env.SMTP_PORT,
-    SMTP_SECURE: process.env.SMTP_SECURE,
-    SMTP_USER: process.env.SMTP_USER,
-    SMTP_PASS: process.env.SMTP_PASS,
-    EMAIL_FROM: process.env.EMAIL_FROM,
-    EMAIL_TO: process.env.EMAIL_TO,
-  },
+  // SMTP_* / EMAIL_* are read at run time by the send-email route only. They must never be
+  // listed under `env:`, which would inline them into the build and its client bundles.
   output: "standalone",
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
   },
   experimental: {
     optimizeCss: true,
+  },
+  async headers() {
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      ...[
+        "/admin/:path*",
+        "/account/:path*",
+        "/account",
+        "/login",
+        "/signup",
+      ].map((source) => ({ source, headers: privateHeaders })),
+    ];
   },
   // PF-21: Work, About and Contact are sections of the one-page home now.
   async redirects() {

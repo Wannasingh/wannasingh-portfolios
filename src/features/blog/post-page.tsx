@@ -21,12 +21,12 @@ import { PostMarkdown } from "@/features/blog/post-markdown";
 import { ReadingProgress } from "@/features/blog/reading-progress";
 import { ShareMenu } from "@/features/blog/share-menu";
 
-export default function PostPage({ id }: Readonly<{ id: number }>) {
+export default function PostPage({ slug }: Readonly<{ slug: string }>) {
   const { status } = useAuth();
   // Reload when the session settles, so liked_by_me (and drafts for admins) are right.
   const post = useAsync(
-    () => blogApi.post(id),
-    [id, status === "loading" ? "loading" : status],
+    () => blogApi.post(slug),
+    [slug, status === "loading" ? "loading" : status],
   );
 
   return (
@@ -134,8 +134,8 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
                 like_count: post.like_count,
                 liked_by_me: post.liked_by_me,
               }}
-              onLike={() => blogApi.like(post.id)}
-              onUnlike={() => blogApi.unlike(post.id)}
+              onLike={() => blogApi.like(post.slug)}
+              onUnlike={() => blogApi.unlike(post.slug)}
               label="like post"
             />
           ) : (
@@ -158,7 +158,7 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
 
       {post.status === "published" && (
         <CommentSection
-          postId={post.id}
+          postSlug={post.slug}
           postAuthorId={post.author.id}
           onCountChange={onCountChange}
         />

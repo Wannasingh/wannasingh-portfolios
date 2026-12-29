@@ -6,6 +6,7 @@ use portfolio_application::media::MediaService;
 use portfolio_infrastructure::Database;
 
 use crate::session::CookieSettings;
+use crate::throttle::LoginThrottle;
 
 /// Shared by every handler. Cheap to clone.
 #[derive(Clone)]
@@ -15,6 +16,7 @@ pub struct AppState {
     pub media: MediaService,
     pub health: Arc<dyn HealthProbe>,
     pub cookies: CookieSettings,
+    pub login_throttle: LoginThrottle,
 }
 
 /// What `/health` asks about. A trait so tests can run without a database.

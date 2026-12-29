@@ -36,6 +36,8 @@ pub struct Config {
     pub google: Option<GoogleConfig>,
     /// Media bucket; `None` (uploads disabled) when R2_ACCESS_KEY_ID/SECRET are not set.
     pub r2: Option<R2Config>,
+    /// `ADMIN_EMAILS` (comma-separated): provider-verified e-mails that sign in as admins.
+    pub admin_emails: Vec<String>,
 }
 
 impl std::fmt::Debug for Config {
@@ -51,6 +53,7 @@ impl std::fmt::Debug for Config {
             .field("public_base_url", &self.public_base_url)
             .field("google", &self.google)
             .field("r2", &self.r2)
+            .field("admin_emails", &self.admin_emails.len())
             .finish()
     }
 }
@@ -159,10 +162,27 @@ impl Config {
             }
         };
 
+        let admin_emails: Vec<String> = read("ADMIN_EMAILS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
+        if let Some(bad) = admin_emails
+            .iter()
+            .find(|e| portfolio_domain::Email::parse(e).is_err())
+        {
+            return Err(ConfigError::Invalid {
+                name: "ADMIN_EMAILS",
+                reason: format!("'{bad}' is not an e-mail address"),
+            });
+        }
+
         Ok(Self {
             public_base_url,
             google,
             r2,
+            admin_emails,
             database_url: required("MARIADB_URL")?,
             replica_url: read("MARIADB_REPLICA_URL"),
             jwt_secret,

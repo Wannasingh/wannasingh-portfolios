@@ -127,8 +127,23 @@ pub async fn login(
     jar: CookieJar,
     ApiJson(body): ApiJson<LoginRequest>,
 ) -> Result<impl IntoResponse, ApiError> {
-    let auth = state.auth.login(&body.email, &body.password).await?;
-    Ok(signed_in(&state, jar, auth))
+    let now = std::time::Instant::now();
+    if let Some(wait) = state.login_throttle.retry_after(&body.email, now) {
+        tracing::warn!("login throttled");
+        return Err(ApiError::too_many_attempts(wait));
+    }
+    match state.auth.login(&body.email, &body.password).await {
+        Ok(auth) => {
+            state.login_throttle.succeeded(&body.email);
+            Ok(signed_in(&state, jar, auth))
+        }
+        Err(e) => {
+            if matches!(e, AppError::InvalidCredentials) {
+                state.login_throttle.failed(&body.email, now);
+            }
+            Err(e.into())
+        }
+    }
 }
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> impl IntoResponse {

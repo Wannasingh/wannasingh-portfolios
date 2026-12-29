@@ -71,6 +71,7 @@ const raw: Array<[string, string, number, string]> = [
 export const SAMPLE_POSTS: PostSummary[] = raw.map(
   ([title, description, categoryId, date], i) => ({
     id: 900 + i,
+    slug: `sample-${900 + i}`,
     title,
     description,
     image: null,

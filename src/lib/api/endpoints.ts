@@ -70,14 +70,23 @@ export const blogApi = {
   categories: () => api<Category[]>("/blog/categories"),
   posts: (query: PostQuery = {}, signal?: AbortSignal) =>
     api<Page<PostSummary>>("/blog/posts", { query: { ...query }, signal }),
-  post: (id: number) => api<PostDetail>(`/blog/posts/${id}`),
-  like: (id: number) =>
-    api<LikeState>(`/blog/posts/${id}/like`, { method: "POST" }),
-  unlike: (id: number) =>
-    api<LikeState>(`/blog/posts/${id}/like`, { method: "DELETE" }),
-  comments: (id: number) => api<Comment[]>(`/blog/posts/${id}/comments`),
-  addComment: (id: number, body: CommentRequest) =>
-    api<Comment>(`/blog/posts/${id}/comments`, { method: "POST", body }),
+  post: (slug: string) =>
+    api<PostDetail>(`/blog/posts/${encodeURIComponent(slug)}`),
+  like: (slug: string) =>
+    api<LikeState>(`/blog/posts/${encodeURIComponent(slug)}/like`, {
+      method: "POST",
+    }),
+  unlike: (slug: string) =>
+    api<LikeState>(`/blog/posts/${encodeURIComponent(slug)}/like`, {
+      method: "DELETE",
+    }),
+  comments: (slug: string) =>
+    api<Comment[]>(`/blog/posts/${encodeURIComponent(slug)}/comments`),
+  addComment: (slug: string, body: CommentRequest) =>
+    api<Comment>(`/blog/posts/${encodeURIComponent(slug)}/comments`, {
+      method: "POST",
+      body,
+    }),
   editComment: (commentId: number, text: string) =>
     api<Comment>(`/blog/comments/${commentId}`, {
       method: "PUT",

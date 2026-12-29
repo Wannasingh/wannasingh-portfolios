@@ -82,7 +82,7 @@ export function CoverImageField({
           <ImagePlus className="h-5 w-5" />
           {uploading ? "uploading…" : "drop, paste or choose a cover image"}
           <span className="text-[10px]">
-            JPEG · PNG · WebP · GIF · AVIF, up to 8 MB
+            JPEG · PNG · WebP · GIF · AVIF, up to 10 MB
           </span>
         </button>
       )}

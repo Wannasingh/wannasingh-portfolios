@@ -21,16 +21,16 @@ import { cn } from "@/lib/utils";
 
 /** Comments for a post: composer, sort, threads with one level of replies. */
 export function CommentSection({
-  postId,
+  postSlug,
   postAuthorId,
   onCountChange,
 }: Readonly<{
-  postId: number;
+  postSlug: string;
   postAuthorId: string;
   onCountChange: (count: number) => void;
 }>) {
   const { status, user } = useAuth();
-  const loaded = useAsync(() => blogApi.comments(postId), [postId, status]);
+  const loaded = useAsync(() => blogApi.comments(postSlug), [postSlug, status]);
   const [comments, setComments] = useState<Comment[]>([]);
   const [order, setOrder] = useState<CommentOrder>("oldest");
   const [replyTo, setReplyTo] = useState<number | null>(null);
@@ -61,7 +61,7 @@ export function CommentSection({
     [comments, order],
   );
   const signedIn = status === "authenticated";
-  const next = encodeURIComponent(`/blog/${postId}#comments`);
+  const next = encodeURIComponent(`/blog/${postSlug}#comments`);
 
   const upsert = (comment: Comment) =>
     setComments((list) =>
@@ -127,7 +127,7 @@ export function CommentSection({
             <CommentComposer
               placeholder="Join the conversation…"
               onSubmit={async (text) =>
-                upsert(await blogApi.addComment(postId, { text }))
+                upsert(await blogApi.addComment(postSlug, { text }))
               }
             />
           </div>
@@ -200,7 +200,7 @@ export function CommentSection({
                       onCancel={() => setReplyTo(null)}
                       onSubmit={async (text) => {
                         upsert(
-                          await blogApi.addComment(postId, {
+                          await blogApi.addComment(postSlug, {
                             text,
                             parent_id: comment.id,
                           }),

@@ -11,6 +11,6 @@ export function categoryColor(categoryId: number | null | undefined): string {
   return `hsl(${categoryHue(categoryId)} 72% 52%)`;
 }
 
-export function postHref(post: { id: number }): string {
-  return `/blog/${post.id}`;
+export function postHref(post: { slug: string }): string {
+  return `/blog/${post.slug}`;
 }

@@ -142,6 +142,52 @@ pub fn parse_comment_text(raw: &str) -> Result<String, FieldErrors> {
     bounded("Comment", raw, 1, 1000).map_err(|m| FieldErrors::single("text", m))
 }
 
+/// URL words from a title: ASCII letters and digits, lower-case, joined by `-`, at most
+/// 60 characters cut at a word. Titles with no ASCII words (e.g. Thai) give `post`.
+pub fn slugify(title: &str) -> String {
+    let mut out = String::new();
+    for word in title
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        let word = word.to_ascii_lowercase();
+        let extra = if out.is_empty() {
+            word.len()
+        } else {
+            word.len() + 1
+        };
+        if out.len() + extra > 60 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push('-');
+        }
+        out.push_str(&word);
+    }
+    if out.is_empty() {
+        "post".to_owned()
+    } else {
+        out
+    }
+}
+
+/// A public post slug: `words-words-<8 hex>`. The random tail makes slugs unguessable.
+pub fn post_slug(title: &str, random_hex: &str) -> String {
+    format!(
+        "{}-{}",
+        slugify(title),
+        &random_hex[..random_hex.len().min(8)]
+    )
+}
+
+/// Shape check before a slug reaches SQL: lower-case ASCII words joined by `-`.
+pub fn is_valid_slug(slug: &str) -> bool {
+    (3..=120).contains(&slug.len())
+        && slug.split('-').all(|part| {
+            !part.is_empty() && part.bytes().all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9'))
+        })
+}
+
 /// Paging for public lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PageRequest {
@@ -217,6 +263,31 @@ mod tests {
         assert!(parse_comment_text("   ").is_err());
         assert!(parse_comment_text(&"x".repeat(1001)).is_err());
         assert!(parse_category_name("").is_err());
+    }
+
+    #[test]
+    fn slugs_are_readable_unguessable_and_checked() {
+        assert_eq!(
+            slugify("Galera: certification & slow commits!"),
+            "galera-certification-slow-commits"
+        );
+        assert_eq!(slugify("ฐานข้อมูล"), "post");
+        assert!(slugify(&"word ".repeat(40)).len() <= 60);
+        let slug = post_slug("Replica lag", "0123456789abcdef");
+        assert_eq!(slug, "replica-lag-01234567");
+        assert!(is_valid_slug(&slug));
+        for bad in [
+            "",
+            "a",
+            "Has-Caps",
+            "double--dash",
+            "-lead",
+            "trail-",
+            "x/../y",
+            "a b",
+        ] {
+            assert!(!is_valid_slug(bad), "{bad}");
+        }
     }
 
     #[test]

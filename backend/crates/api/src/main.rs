@@ -43,6 +43,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(JwtTokens::new(&config.jwt_secret, config.session_ttl)),
         Arc::new(SystemClock),
     );
+    auth = auth.with_admin_emails(config.admin_emails.clone());
     if let Some(google) = config.google.clone() {
         auth = auth.with_google(Arc::new(GoogleOAuth::new(google)?));
         tracing::info!("sign-in with Google enabled");
@@ -66,10 +67,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let state = AppState {
         auth,
-        media: MediaService::new(storage, Arc::new(SystemClock)),
-        blog: BlogService::new(Arc::new(MariaDbBlogRepository::new(db.clone()))),
+        media: MediaService::new(storage.clone(), Arc::new(SystemClock)),
+        blog: BlogService::new(Arc::new(MariaDbBlogRepository::new(db.clone())))
+            .with_media(storage),
         health: Arc::new(db.clone()),
         cookies: CookieSettings::new(config.cookie_secure, &config.jwt_secret),
+        login_throttle: portfolio_api::throttle::LoginThrottle::default(),
     };
 
     report_database(&db).await;

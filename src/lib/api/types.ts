@@ -76,6 +76,8 @@ export type PostStatus = "draft" | "published";
 
 export interface PostSummary {
   id: number;
+  /** Public URL key: /blog/<slug>. */
+  slug: string;
   title: string;
   image: string | null;
   description: string | null;
@@ -88,6 +90,7 @@ export interface PostSummary {
 
 export interface PostLink {
   id: number;
+  slug: string;
   title: string;
 }
 

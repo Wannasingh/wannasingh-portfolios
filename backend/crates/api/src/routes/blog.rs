@@ -72,6 +72,7 @@ impl From<CategoryRef> for CategoryBody {
 #[derive(Serialize)]
 pub struct SummaryBody {
     id: PostId,
+    slug: String,
     title: String,
     image: Option<String>,
     description: Option<String>,
@@ -86,6 +87,7 @@ impl From<PostSummary> for SummaryBody {
     fn from(p: PostSummary) -> Self {
         Self {
             id: p.id,
+            slug: p.slug,
             title: p.title,
             image: p.image,
             description: p.description,
@@ -101,6 +103,7 @@ impl From<PostSummary> for SummaryBody {
 #[derive(Serialize)]
 pub struct LinkBody {
     id: PostId,
+    slug: String,
     title: String,
 }
 
@@ -108,6 +111,7 @@ impl From<PostLink> for LinkBody {
     fn from(l: PostLink) -> Self {
         Self {
             id: l.id,
+            slug: l.slug,
             title: l.title,
         }
     }
@@ -307,16 +311,18 @@ pub async fn posts(
 pub async fn post(
     State(state): State<AppState>,
     MaybeSignedIn(viewer): MaybeSignedIn,
-    Path(id): Path<PostId>,
+    Path(slug): Path<String>,
 ) -> Result<Json<PostBody>, ApiError> {
+    let id = state.blog.post_id_for_slug(&slug).await?;
     Ok(Json(state.blog.post(id, viewer.as_ref()).await?.into()))
 }
 
 pub async fn like(
     State(state): State<AppState>,
     SignedIn(viewer): SignedIn,
-    Path(id): Path<PostId>,
+    Path(slug): Path<String>,
 ) -> Result<Json<LikeBody>, ApiError> {
+    let id = state.blog.post_id_for_slug(&slug).await?;
     Ok(Json(
         state.blog.set_post_like(id, &viewer, true).await?.into(),
     ))
@@ -325,8 +331,9 @@ pub async fn like(
 pub async fn unlike(
     State(state): State<AppState>,
     SignedIn(viewer): SignedIn,
-    Path(id): Path<PostId>,
+    Path(slug): Path<String>,
 ) -> Result<Json<LikeBody>, ApiError> {
+    let id = state.blog.post_id_for_slug(&slug).await?;
     Ok(Json(
         state.blog.set_post_like(id, &viewer, false).await?.into(),
     ))
@@ -335,8 +342,9 @@ pub async fn unlike(
 pub async fn comments(
     State(state): State<AppState>,
     MaybeSignedIn(viewer): MaybeSignedIn,
-    Path(id): Path<PostId>,
+    Path(slug): Path<String>,
 ) -> Result<Json<Vec<CommentBody>>, ApiError> {
+    let id = state.blog.post_id_for_slug(&slug).await?;
     let comments = state.blog.comments(id, viewer.as_ref()).await?;
     Ok(Json(comments.into_iter().map(Into::into).collect()))
 }
@@ -344,9 +352,10 @@ pub async fn comments(
 pub async fn add_comment(
     State(state): State<AppState>,
     SignedIn(viewer): SignedIn,
-    Path(id): Path<PostId>,
+    Path(slug): Path<String>,
     ApiJson(body): ApiJson<CommentRequest>,
 ) -> Result<(StatusCode, Json<CommentBody>), ApiError> {
+    let id = state.blog.post_id_for_slug(&slug).await?;
     let comment = state
         .blog
         .add_comment(

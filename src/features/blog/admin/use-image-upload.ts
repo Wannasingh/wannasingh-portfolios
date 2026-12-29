@@ -6,7 +6,7 @@ import { errorMessage } from "@/lib/api/client";
 import type { UploadFolder } from "@/lib/api/types";
 
 /** Mirrors the API limit so obvious mistakes fail before the upload starts. */
-export const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 export const ACCEPTED_IMAGES =
   "image/jpeg,image/png,image/webp,image/gif,image/avif";
 
@@ -14,7 +14,7 @@ export const ACCEPTED_IMAGES =
 export function precheckImage(file: File): string | null {
   if (!ACCEPTED_IMAGES.split(",").includes(file.type))
     return "Use a JPEG, PNG, WebP, GIF or AVIF image.";
-  if (file.size > MAX_IMAGE_BYTES) return "Images must be 8 MB or smaller.";
+  if (file.size > MAX_IMAGE_BYTES) return "Images must be 10 MB or smaller.";
   return null;
 }
 

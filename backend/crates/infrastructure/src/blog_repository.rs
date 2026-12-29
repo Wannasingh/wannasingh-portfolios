@@ -14,13 +14,14 @@ use portfolio_application::blog::{
 };
 use portfolio_application::InfraError;
 use portfolio_domain::blog::{CategoryId, CommentId, PageRequest, PostDraft, PostId, PostStatus};
+use portfolio_domain::media::MediaKey;
 use portfolio_domain::UserId;
 use sqlx::mysql::MySql;
 use sqlx::{FromRow, MySqlPool, QueryBuilder};
 
 use crate::db::Database;
 
-const SUMMARY_COLUMNS: &str = "p.`id`, p.`title`, p.`image`, p.`description`, p.`published_at`, \
+const SUMMARY_COLUMNS: &str = "p.`id`, COALESCE(p.`slug`, '') AS slug, p.`title`, p.`image`, p.`description`, p.`published_at`, \
      c.`id` AS category_id, c.`name` AS category_name, \
      u.`id` AS author_id, u.`name` AS author_name, u.`username` AS author_username, u.`profile_pic` AS author_pic, \
      (SELECT COUNT(*) FROM `blog_likes` l WHERE l.`post_id` = p.`id`) AS like_count, \
@@ -72,6 +73,7 @@ fn like_pattern(query: &str) -> String {
 #[derive(FromRow)]
 struct SummaryRow {
     id: i64,
+    slug: String,
     title: String,
     image: Option<String>,
     description: Option<String>,
@@ -91,6 +93,7 @@ impl TryFrom<SummaryRow> for PostSummary {
     fn try_from(r: SummaryRow) -> Result<Self, InfraError> {
         Ok(PostSummary {
             id: r.id,
+            slug: r.slug,
             title: r.title,
             image: r.image,
             description: r.description,
@@ -176,6 +179,7 @@ struct CategoryRow {
 #[derive(FromRow)]
 struct LinkRow {
     id: i64,
+    slug: String,
     title: String,
 }
 
@@ -383,7 +387,7 @@ impl BlogRepository for MariaDbBlogRepository {
     ) -> Result<(Option<PostLink>, Option<PostLink>), InfraError> {
         let published = PostStatus::Published.id();
         let older: Option<LinkRow> = sqlx::query_as(
-            "SELECT n.`id`, n.`title` FROM `blog_posts` n JOIN `blog_posts` p ON p.`id` = ? \
+            "SELECT n.`id`, COALESCE(n.`slug`, '') AS slug, n.`title` FROM `blog_posts` n JOIN `blog_posts` p ON p.`id` = ? \
              WHERE n.`status_id` = ? AND (n.`published_at`, n.`id`) < (p.`published_at`, p.`id`) \
              ORDER BY n.`published_at` DESC, n.`id` DESC LIMIT 1",
         )
@@ -393,7 +397,7 @@ impl BlogRepository for MariaDbBlogRepository {
         .await
         .map_err(db_err("older post"))?;
         let newer: Option<LinkRow> = sqlx::query_as(
-            "SELECT n.`id`, n.`title` FROM `blog_posts` n JOIN `blog_posts` p ON p.`id` = ? \
+            "SELECT n.`id`, COALESCE(n.`slug`, '') AS slug, n.`title` FROM `blog_posts` n JOIN `blog_posts` p ON p.`id` = ? \
              WHERE n.`status_id` = ? AND (n.`published_at`, n.`id`) > (p.`published_at`, p.`id`) \
              ORDER BY n.`published_at` ASC, n.`id` ASC LIMIT 1",
         )
@@ -404,16 +408,31 @@ impl BlogRepository for MariaDbBlogRepository {
         .map_err(db_err("newer post"))?;
         let link = |r: LinkRow| PostLink {
             id: r.id,
+            slug: r.slug,
             title: r.title,
         };
         Ok((older.map(link), newer.map(link)))
     }
 
-    async fn insert_post(&self, author: UserId, draft: &PostDraft) -> Result<PostId, InfraError> {
+    async fn post_id_by_slug(&self, slug: &str) -> Result<Option<PostId>, InfraError> {
+        sqlx::query_scalar("SELECT `id` FROM `blog_posts` WHERE `slug` = ?")
+            .bind(slug)
+            .fetch_optional(self.db.primary())
+            .await
+            .map_err(db_err("find post by slug"))
+    }
+
+    async fn insert_post(
+        &self,
+        author: UserId,
+        draft: &PostDraft,
+        slug: &str,
+    ) -> Result<PostId, InfraError> {
         let result = sqlx::query(
-            "INSERT INTO `blog_posts` (`title`, `image`, `category_id`, `description`, `content`, `status_id`, `user_id`, `published_at`) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))",
+            "INSERT INTO `blog_posts` (`slug`, `title`, `image`, `category_id`, `description`, `content`, `status_id`, `user_id`, `published_at`) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6))",
         )
+        .bind(slug)
         .bind(&draft.title)
         .bind(&draft.image)
         .bind(draft.category_id)
@@ -427,13 +446,18 @@ impl BlogRepository for MariaDbBlogRepository {
         Ok(i64::try_from(result.last_insert_id()).unwrap_or_default())
     }
 
-    async fn update_post(&self, id: PostId, draft: &PostDraft) -> Result<bool, InfraError> {
+    async fn update_post(
+        &self,
+        id: PostId,
+        draft: &PostDraft,
+        slug: Option<&str>,
+    ) -> Result<bool, InfraError> {
         // A draft going live is dated now; edits to a live post keep its date.
         let result = sqlx::query(
             "UPDATE `blog_posts` SET \
              `published_at` = IF(`status_id` <> ? AND ? = ?, UTC_TIMESTAMP(6), `published_at`), \
              `title` = ?, `image` = ?, `category_id` = ?, `description` = ?, `content` = ?, `status_id` = ?, \
-             `updated_at` = UTC_TIMESTAMP(6) WHERE `id` = ?",
+             `slug` = COALESCE(?, `slug`), `updated_at` = UTC_TIMESTAMP(6) WHERE `id` = ?",
         )
         .bind(PostStatus::Published.id())
         .bind(draft.status.id())
@@ -444,6 +468,7 @@ impl BlogRepository for MariaDbBlogRepository {
         .bind(&draft.description)
         .bind(&draft.content)
         .bind(draft.status.id())
+        .bind(slug)
         .bind(id)
         .execute(self.db.primary())
         .await
@@ -458,6 +483,22 @@ impl BlogRepository for MariaDbBlogRepository {
             .await
             .map_err(db_err("delete post"))?;
         Ok(result.rows_affected() > 0)
+    }
+
+    async fn media_referenced(&self, key: &MediaKey) -> Result<bool, InfraError> {
+        // Keys contain only [a-z0-9/.], so they carry no LIKE wildcards.
+        let path = format!("/media/{}", key.as_str());
+        let used: i64 = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM `blog_posts` WHERE `image` = ? OR `content` LIKE ?) \
+             OR EXISTS(SELECT 1 FROM `users` WHERE `profile_pic` = ?)",
+        )
+        .bind(&path)
+        .bind(format!("%{path}%"))
+        .bind(&path)
+        .fetch_one(self.db.primary())
+        .await
+        .map_err(db_err("media in use"))?;
+        Ok(used != 0)
     }
 
     async fn set_post_like(

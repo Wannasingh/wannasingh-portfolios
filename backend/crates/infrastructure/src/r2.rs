@@ -13,7 +13,7 @@ use portfolio_application::media::{MediaStorage, StoredObject};
 use portfolio_application::InfraError;
 use portfolio_domain::media::{ImageKind, MediaKey};
 use reqwest::{header, StatusCode};
-use rusty_s3::actions::{GetObject, HeadObject, PutObject};
+use rusty_s3::actions::{DeleteObject, GetObject, HeadObject, PutObject};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 
 /// Presigned URLs only need to live long enough for the request we are about to send.
@@ -153,6 +153,25 @@ impl MediaStorage for R2Storage {
             etag,
             body: Box::pin(body),
         }))
+    }
+
+    async fn delete(&self, key: &MediaKey) -> Result<(), InfraError> {
+        let url =
+            DeleteObject::new(&self.bucket, Some(&self.credentials), key.as_str()).sign(SIGN_FOR);
+        let response = self
+            .http
+            .delete(url)
+            .send()
+            .await
+            .map_err(infra("r2 delete"))?;
+        // S3 answers 204 whether or not the object existed.
+        if !response.status().is_success() {
+            return Err(InfraError::new(
+                "r2 delete",
+                format!("bucket answered {}", response.status()),
+            ));
+        }
+        Ok(())
     }
 }
 

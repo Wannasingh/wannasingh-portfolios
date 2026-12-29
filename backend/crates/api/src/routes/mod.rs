@@ -8,12 +8,13 @@ mod profile;
 use std::time::Duration;
 
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderName, StatusCode};
+use axum::http::{header, HeaderName, HeaderValue, StatusCode};
 use axum::routing::{get, post, put};
 use axum::Router;
 use portfolio_domain::media::MAX_UPLOAD_BYTES;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
@@ -37,13 +38,13 @@ pub fn router(state: AppState) -> Router {
         .route("/me/profile", put(profile::update))
         .route("/blog/categories", get(blog::categories))
         .route("/blog/posts", get(blog::posts))
-        .route("/blog/posts/{id}", get(blog::post))
+        .route("/blog/posts/{slug}", get(blog::post))
         .route(
-            "/blog/posts/{id}/like",
+            "/blog/posts/{slug}/like",
             post(blog::like).delete(blog::unlike),
         )
         .route(
-            "/blog/posts/{id}/comments",
+            "/blog/posts/{slug}/comments",
             get(blog::comments).post(blog::add_comment),
         )
         .route(
@@ -70,14 +71,23 @@ pub fn router(state: AppState) -> Router {
             put(blog::rename_category).delete(blog::delete_category),
         )
         .route("/media/{*key}", get(media::serve))
-        .layer(RequestBodyLimitLayer::new(1024 * 1024));
+        .layer(RequestBodyLimitLayer::new(1024 * 1024))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(15),
+        ));
 
     // Uploads are the only bodies allowed past 1 MB (image limit plus multipart framing).
     let upload_limit = MAX_UPLOAD_BYTES + 64 * 1024;
     let uploads = Router::new()
         .route("/admin/uploads", post(media::upload))
         .layer(DefaultBodyLimit::max(upload_limit))
-        .layer(RequestBodyLimitLayer::new(upload_limit));
+        .layer(RequestBodyLimitLayer::new(upload_limit))
+        // 10 MB on a slow connection: allow two minutes instead of the usual 15 s.
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(120),
+        ));
 
     let api = api
         .merge(uploads)
@@ -87,7 +97,24 @@ pub fn router(state: AppState) -> Router {
         .nest("/api/v1", api)
         .fallback(|| async { ApiError::not_found() })
         .with_state(state)
-        .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(15)))
+        // API answers are personal (session-dependent) unless a route says otherwise, and
+        // are never sniffed or framed. /media sets its own long cache.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
         .layer(PropagateRequestIdLayer::new(REQUEST_ID))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
             let request_id = request

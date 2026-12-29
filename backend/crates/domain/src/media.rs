@@ -6,7 +6,7 @@
 use crate::validation::FieldErrors;
 
 /// Largest accepted upload.
-pub const MAX_UPLOAD_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MediaFolder {
@@ -106,7 +106,7 @@ pub fn validate_upload(bytes: &[u8]) -> Result<ImageKind, FieldErrors> {
     if bytes.len() > MAX_UPLOAD_BYTES {
         return Err(FieldErrors::single(
             "file",
-            "Images must be 8 MB or smaller",
+            "Images must be 10 MB or smaller",
         ));
     }
     ImageKind::sniff(bytes)
@@ -154,6 +154,23 @@ impl MediaKey {
     }
 }
 
+/// Every uploaded-media key referenced as `/media/<key>` in a text (post body or cover).
+pub fn media_keys_in(text: &str) -> Vec<MediaKey> {
+    let mut keys = Vec::new();
+    for (start, _) in text.match_indices("/media/") {
+        let rest = &text[start + "/media/".len()..];
+        let end = rest
+            .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '/' || c == '.'))
+            .unwrap_or(rest.len());
+        if let Some((key, _)) = MediaKey::parse(&rest[..end]) {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+    }
+    keys
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -188,6 +205,20 @@ mod tests {
         let mut big = vec![0xFF, 0xD8, 0xFF];
         big.resize(MAX_UPLOAD_BYTES + 1, 0);
         assert!(validate_upload(&big).is_err());
+    }
+
+    #[test]
+    fn finds_media_references_in_markdown() {
+        let a = "blog/2026/12/0123456789abcdef0123456789abcdef.png";
+        let b = "blog/2026/12/fedcba9876543210fedcba9876543210.webp";
+        let text = format!(
+            "![x](/media/{a}) and ![y](/media/{b}) again /media/{a} and /media/not-ours.png"
+        );
+        let keys: Vec<_> = media_keys_in(&text)
+            .into_iter()
+            .map(|k| k.as_str().to_owned())
+            .collect();
+        assert_eq!(keys, [a, b]);
     }
 
     #[test]

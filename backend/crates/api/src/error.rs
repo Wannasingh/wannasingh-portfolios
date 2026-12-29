@@ -55,6 +55,15 @@ impl ApiError {
         Self::new(StatusCode::UNAUTHORIZED, "unauthenticated", "Please log in")
     }
 
+    pub fn too_many_attempts(retry_after_secs: u64) -> Self {
+        let minutes = retry_after_secs.div_ceil(60);
+        Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too_many_attempts",
+            format!("Too many failed attempts. Try again in {minutes} min."),
+        )
+    }
+
     pub fn not_found() -> Self {
         Self::new(StatusCode::NOT_FOUND, "not_found", "Not found")
     }

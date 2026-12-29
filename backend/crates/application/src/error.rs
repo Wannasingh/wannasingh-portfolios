@@ -34,6 +34,10 @@ pub enum OAuthFailure {
     UnverifiedEmail,
     /// The provider account is already linked to another user.
     AlreadyLinked,
+    /// A password account already uses this e-mail. Linking it here would let whoever
+    /// registered that address first (unverified) share the account, so the owner must
+    /// sign in with the password and link the provider from the account page.
+    EmailInUse,
 }
 
 impl OAuthFailure {
@@ -44,6 +48,7 @@ impl OAuthFailure {
             OAuthFailure::Rejected => "oauth_rejected",
             OAuthFailure::UnverifiedEmail => "oauth_unverified_email",
             OAuthFailure::AlreadyLinked => "oauth_already_linked",
+            OAuthFailure::EmailInUse => "oauth_email_in_use",
         }
     }
 }

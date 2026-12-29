@@ -1,5 +1,6 @@
 // Server-side blog reads (route handlers and server components). The browser uses blogApi.
-// These run without the reader's cookie: they only ever see published posts.
+// They run without the reader's cookie (published posts only), except postExists, which
+// forwards the session cookie so an admin can open a draft.
 
 import type { Page, PostDetail, PostSummary } from "@/lib/api/types";
 
@@ -30,7 +31,39 @@ export async function latestPosts(limit = 5): Promise<PostSummary[] | null> {
   );
 }
 
-/** A published post for page metadata, or null. */
-export async function publishedPost(id: number): Promise<PostDetail | null> {
-  return getJson<PostDetail>(`/blog/posts/${id}`, 60);
+/** Same shape the API accepts: lower-case ASCII words joined by "-". */
+export function isPostSlug(raw: string): boolean {
+  return (
+    raw.length >= 3 &&
+    raw.length <= 120 &&
+    /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(raw)
+  );
+}
+
+/** A published post for page metadata (never a draft), or null. */
+export async function publishedPost(slug: string): Promise<PostDetail | null> {
+  return getJson<PostDetail>(`/blog/posts/${slug}`, 60);
+}
+
+export type PostLookup = "found" | "missing" | "unknown";
+
+/**
+ * Whether the reader may see this post: "missing" becomes a real 404. "unknown" (API
+ * down) lets the page render and show its own offline state.
+ */
+export async function postExists(
+  slug: string,
+  session: string | undefined,
+): Promise<PostLookup> {
+  try {
+    const res = await fetch(`${backendUrl()}/api/v1/blog/posts/${slug}`, {
+      headers: session ? { cookie: `wsh_session=${session}` } : undefined,
+      cache: "no-store",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (res.ok) return "found";
+    return res.status === 404 ? "missing" : "unknown";
+  } catch {
+    return "unknown";
+  }
 }

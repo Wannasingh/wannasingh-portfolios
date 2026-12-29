@@ -52,6 +52,10 @@ pub struct AuthService {
     tokens: Arc<dyn TokenService>,
     clock: Arc<dyn Clock>,
     google: Option<Arc<dyn OAuthProvider>>,
+    /// Lower-case e-mails that become admins when they sign in with a provider that
+    /// verified them (Infisical `ADMIN_EMAILS`). Password sign-ups never qualify:
+    /// their e-mail is not verified.
+    admin_emails: Vec<String>,
 }
 
 impl AuthService {
@@ -67,6 +71,7 @@ impl AuthService {
             tokens,
             clock,
             google: None,
+            admin_emails: Vec::new(),
         }
     }
 
@@ -74,6 +79,36 @@ impl AuthService {
     pub fn with_google(mut self, google: Arc<dyn OAuthProvider>) -> Self {
         self.google = Some(google);
         self
+    }
+
+    pub fn with_admin_emails(mut self, emails: impl IntoIterator<Item = String>) -> Self {
+        self.admin_emails = emails
+            .into_iter()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
+        self
+    }
+
+    /// Grants admin to a listed, provider-verified e-mail. Never demotes anyone.
+    async fn promote_if_listed(
+        &self,
+        user_id: UserId,
+        profile: &OAuthProfile,
+    ) -> Result<(), AppError> {
+        let listed = profile.email_verified
+            && self
+                .admin_emails
+                .contains(&profile.email.trim().to_lowercase());
+        if !listed {
+            return Ok(());
+        }
+        let account = self.account(user_id).await?;
+        if account.user.role != Role::Admin {
+            self.users.set_role(user_id, Role::Admin).await?;
+            tracing::warn!(user_id = %user_id, "granted admin from ADMIN_EMAILS");
+        }
+        Ok(())
     }
 
     pub fn google_enabled(&self) -> bool {
@@ -255,6 +290,7 @@ impl AuthService {
                 tracing::warn!(error = %e, "could not record identity login");
             }
             tracing::info!(user_id = %user.id, provider = provider.as_str(), "signed in with provider");
+            self.promote_if_listed(user.id, &profile).await?;
             let account = self.account(user.id).await?;
             return self.authenticated(account);
         }
@@ -267,11 +303,18 @@ impl AuthService {
             .map_err(|_| AppError::OAuth(OAuthFailure::UnverifiedEmail))?;
 
         let user_id = match self.users.find_credentials_by_email(email.as_str()).await? {
+            // Pre-account-takeover guard: never attach a provider to a password account
+            // nobody proved they own; the owner links it after signing in.
+            Some(existing) if existing.password_hash.is_some() => {
+                tracing::warn!(user_id = %existing.user.id, "provider e-mail matches a password account; not linking");
+                return Err(AppError::OAuth(OAuthFailure::EmailInUse));
+            }
             Some(existing) => existing.user.id,
             None => self.create_from_profile(email, &profile).await?,
         };
         self.link(user_id, provider, &profile).await?;
         tracing::info!(user_id = %user_id, provider = provider.as_str(), "identity linked");
+        self.promote_if_listed(user_id, &profile).await?;
         let account = self.account(user_id).await?;
         self.authenticated(account)
     }
@@ -542,6 +585,12 @@ mod tests {
             _provider: Provider,
             _subject: &str,
         ) -> Result<(), InfraError> {
+            Ok(())
+        }
+        async fn set_role(&self, user_id: UserId, role: Role) -> Result<(), InfraError> {
+            if let Some(c) = self.lock().users.get_mut(&user_id) {
+                c.user.role = role;
+            }
             Ok(())
         }
         async fn providers_for(&self, user_id: UserId) -> Result<Vec<Provider>, InfraError> {
@@ -832,16 +881,59 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn google_links_to_an_existing_account_by_verified_email() {
+    async fn google_never_attaches_itself_to_a_password_account_by_email() {
         let (auth, users) = service();
         let ann = auth.register(ann()).await.expect("ann").account.user;
-        let via_google = auth
+        let err = auth
             .google_finish("ok:g-ann:ann@example.com:true", "v", None)
             .await
-            .expect("link");
-        assert_eq!(via_google.account.user.id, ann.id);
-        assert!(via_google.account.has_password);
+            .expect_err("refused");
+        assert!(matches!(err, AppError::OAuth(OAuthFailure::EmailInUse)));
+
+        // The owner signs in with the password and links Google from the account page.
+        let linked = auth
+            .google_finish("ok:g-ann:ann@example.com:true", "v", Some(ann.id))
+            .await
+            .expect("link while signed in");
+        assert_eq!(linked.account.user.id, ann.id);
+        assert_eq!(linked.account.providers, [Provider::Google]);
+        let again = auth
+            .google_finish("ok:g-ann:ann@example.com:true", "v", None)
+            .await
+            .expect("returning");
+        assert_eq!(again.account.user.id, ann.id);
         assert_eq!(users.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn admin_emails_promote_only_provider_verified_addresses() {
+        let (auth, _) = service();
+        let auth = auth.with_admin_emails(["Owner@Gmail.com".to_string()]);
+        // A password sign-up with the listed address stays a user (its e-mail is unverified).
+        let squatter = auth
+            .register(RegisterInput {
+                name: "Squatter",
+                username: "squatter",
+                email: "owner@gmail.com",
+                password: "correct horse",
+            })
+            .await
+            .expect("register");
+        assert_eq!(squatter.account.user.role, Role::User);
+
+        let other = auth
+            .google_finish("ok:g-x:someone@gmail.com:true", "v", None)
+            .await
+            .expect("other");
+        assert_eq!(other.account.user.role, Role::User);
+
+        let (auth2, _) = service();
+        let auth2 = auth2.with_admin_emails(["owner@gmail.com".to_string()]);
+        let owner = auth2
+            .google_finish("ok:g-owner:owner@gmail.com:true", "v", None)
+            .await
+            .expect("owner");
+        assert_eq!(owner.account.user.role, Role::Admin);
     }
 
     #[tokio::test]

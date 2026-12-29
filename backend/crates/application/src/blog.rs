@@ -6,12 +6,14 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use portfolio_domain::blog::{
-    parse_category_name, parse_comment_text, CategoryId, CommentId, PageRequest, PostDraft, PostId,
-    PostInput, PostStatus,
+    is_valid_slug, parse_category_name, parse_comment_text, post_slug, CategoryId, CommentId,
+    PageRequest, PostDraft, PostId, PostInput, PostStatus,
 };
+use portfolio_domain::media::{media_keys_in, MediaKey};
 use portfolio_domain::{FieldErrors, Role, UserId};
 
 use crate::error::{AppError, InfraError};
+use crate::media::MediaStorage;
 use crate::ports::Session;
 
 // ---- read models ---------------------------------------------------------------------------
@@ -40,6 +42,8 @@ pub struct CategoryRef {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostSummary {
     pub id: PostId,
+    /// Public URL key (`/blog/<slug>`); unguessable, so posts cannot be enumerated.
+    pub slug: String,
     pub title: String,
     pub image: Option<String>,
     pub description: Option<String>,
@@ -63,6 +67,7 @@ pub struct PostRecord {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PostLink {
     pub id: PostId,
+    pub slug: String,
     pub title: String,
 }
 
@@ -163,9 +168,23 @@ pub trait BlogRepository: Send + Sync {
         &self,
         id: PostId,
     ) -> Result<(Option<PostLink>, Option<PostLink>), InfraError>;
-    async fn insert_post(&self, author: UserId, draft: &PostDraft) -> Result<PostId, InfraError>;
-    async fn update_post(&self, id: PostId, draft: &PostDraft) -> Result<bool, InfraError>;
+    async fn post_id_by_slug(&self, slug: &str) -> Result<Option<PostId>, InfraError>;
+    async fn insert_post(
+        &self,
+        author: UserId,
+        draft: &PostDraft,
+        slug: &str,
+    ) -> Result<PostId, InfraError>;
+    /// `slug` replaces the current one when given (drafts only: published URLs never change).
+    async fn update_post(
+        &self,
+        id: PostId,
+        draft: &PostDraft,
+        slug: Option<&str>,
+    ) -> Result<bool, InfraError>;
     async fn delete_post(&self, id: PostId) -> Result<bool, InfraError>;
+    /// True while any post (cover or body) or profile still points at this upload.
+    async fn media_referenced(&self, key: &MediaKey) -> Result<bool, InfraError>;
     async fn set_post_like(
         &self,
         post: PostId,
@@ -253,6 +272,20 @@ pub fn thread_root(parent: &CommentRecord) -> CommentId {
 #[derive(Clone)]
 pub struct BlogService {
     repo: Arc<dyn BlogRepository>,
+    /// Removes uploads a post stopped using; `None` when no bucket is configured.
+    media: Option<Arc<dyn MediaStorage>>,
+}
+
+fn new_slug(title: &str) -> String {
+    post_slug(title, &uuid::Uuid::new_v4().simple().to_string())
+}
+
+/// Uploads referenced by a post's cover and body.
+fn media_of(post: &PostRecord) -> Vec<MediaKey> {
+    let mut text = post.summary.image.clone().unwrap_or_default();
+    text.push('\n');
+    text.push_str(&post.content);
+    media_keys_in(&text)
 }
 
 pub struct CommentInput<'a> {
@@ -262,7 +295,43 @@ pub struct CommentInput<'a> {
 
 impl BlogService {
     pub fn new(repo: Arc<dyn BlogRepository>) -> Self {
-        Self { repo }
+        Self { repo, media: None }
+    }
+
+    pub fn with_media(mut self, media: Option<Arc<dyn MediaStorage>>) -> Self {
+        self.media = media;
+        self
+    }
+
+    /// Public routes name posts by slug only. Malformed slugs never reach SQL.
+    pub async fn post_id_for_slug(&self, slug: &str) -> Result<PostId, AppError> {
+        if !is_valid_slug(slug) {
+            return Err(AppError::NotFound);
+        }
+        self.repo
+            .post_id_by_slug(slug)
+            .await?
+            .ok_or(AppError::NotFound)
+    }
+
+    /// Deletes uploads the old version used that nothing references any more.
+    /// Best effort: a failure is logged and never fails the edit.
+    async fn release_media(&self, before: &[MediaKey], after: &[MediaKey]) {
+        let Some(storage) = &self.media else { return };
+        for key in before.iter().filter(|k| !after.contains(k)) {
+            match self.repo.media_referenced(key).await {
+                Ok(true) => {}
+                Ok(false) => match storage.delete(key).await {
+                    Ok(()) => tracing::info!(key = key.as_str(), "unused media deleted"),
+                    Err(e) => {
+                        tracing::warn!(key = key.as_str(), error = %e, "could not delete media")
+                    }
+                },
+                Err(e) => {
+                    tracing::warn!(key = key.as_str(), error = %e, "could not check media use")
+                }
+            }
+        }
     }
 
     pub async fn categories(&self) -> Result<Vec<Category>, AppError> {
@@ -485,7 +554,10 @@ impl BlogService {
     ) -> Result<PostRecord, AppError> {
         Self::require_admin(viewer)?;
         let draft = self.draft(input).await?;
-        let id = self.repo.insert_post(viewer.user_id, &draft).await?;
+        let id = self
+            .repo
+            .insert_post(viewer.user_id, &draft, &new_slug(&draft.title))
+            .await?;
         tracing::info!(post_id = id, status = draft.status.as_str(), "post created");
         self.admin_post(viewer, id).await
     }
@@ -498,19 +570,28 @@ impl BlogService {
     ) -> Result<PostRecord, AppError> {
         Self::require_admin(viewer)?;
         let draft = self.draft(input).await?;
-        if !self.repo.update_post(id, &draft).await? {
+        let before = self.admin_post(viewer, id).await?;
+        // Until a post has been public its URL can follow the title; after that it is fixed.
+        let slug = (before.status == PostStatus::Draft && before.summary.title != draft.title)
+            .then(|| new_slug(&draft.title));
+        if !self.repo.update_post(id, &draft, slug.as_deref()).await? {
             return Err(AppError::NotFound);
         }
         tracing::info!(post_id = id, status = draft.status.as_str(), "post updated");
-        self.admin_post(viewer, id).await
+        let after = self.admin_post(viewer, id).await?;
+        self.release_media(&media_of(&before), &media_of(&after))
+            .await;
+        Ok(after)
     }
 
     pub async fn delete_post(&self, viewer: &Session, id: PostId) -> Result<(), AppError> {
         Self::require_admin(viewer)?;
+        let before = self.admin_post(viewer, id).await?;
         if !self.repo.delete_post(id).await? {
             return Err(AppError::NotFound);
         }
         tracing::info!(post_id = id, "post deleted");
+        self.release_media(&media_of(&before), &[]).await;
         Ok(())
     }
 

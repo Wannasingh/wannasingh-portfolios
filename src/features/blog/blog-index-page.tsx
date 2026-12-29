@@ -26,8 +26,11 @@ export default function BlogIndexPage() {
 
   const selected = posts.find((p) => p.id === selectedId) ?? null;
   const sample = index.data?.sample ?? false;
-  const open = (id: number) =>
-    sample ? setSelectedId(id) : router.push(postHref({ id }));
+  const open = (id: number) => {
+    const post = posts.find((p) => p.id === id);
+    if (sample || !post) setSelectedId(id);
+    else router.push(postHref(post));
+  };
 
   const aside = (
     <>

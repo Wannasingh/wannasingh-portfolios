@@ -238,6 +238,16 @@ impl UserRepository for MariaDbUserRepository {
         .map_err(|e| InfraError::new("touch identity", e))
     }
 
+    async fn set_role(&self, user_id: UserId, role: Role) -> Result<(), InfraError> {
+        sqlx::query("UPDATE `users` SET `role` = ? WHERE `id` = ?")
+            .bind(role.as_str())
+            .bind(user_id.to_string())
+            .execute(self.db.primary())
+            .await
+            .map(|_| ())
+            .map_err(|e| InfraError::new("set role", e))
+    }
+
     async fn providers_for(&self, user_id: UserId) -> Result<Vec<Provider>, InfraError> {
         let rows: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT `provider` FROM `user_identities` WHERE `user_id` = ? ORDER BY `provider`",

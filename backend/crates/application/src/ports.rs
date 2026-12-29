@@ -93,6 +93,7 @@ pub trait UserRepository: Send + Sync {
     ) -> Result<(), LinkIdentityError>;
     async fn touch_identity(&self, provider: Provider, subject: &str) -> Result<(), InfraError>;
     async fn providers_for(&self, user_id: UserId) -> Result<Vec<Provider>, InfraError>;
+    async fn set_role(&self, user_id: UserId, role: Role) -> Result<(), InfraError>;
 }
 
 /// Result of checking a password against a stored hash.

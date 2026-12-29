@@ -32,6 +32,7 @@ pub trait MediaStorage: Send + Sync {
     async fn put(&self, key: &MediaKey, kind: ImageKind, bytes: Bytes) -> Result<(), InfraError>;
     /// `None` when the object does not exist.
     async fn get(&self, key: &MediaKey) -> Result<Option<StoredObject>, InfraError>;
+    async fn delete(&self, key: &MediaKey) -> Result<(), InfraError>;
 }
 
 pub struct Uploaded {
@@ -149,6 +150,13 @@ mod tests {
                 etag: None,
                 body: Box::pin(futures_util_once(b)),
             }))
+        }
+        async fn delete(&self, key: &MediaKey) -> Result<(), InfraError> {
+            self.0
+                .lock()
+                .expect("lock")
+                .retain(|(k, _)| k != key.as_str());
+            Ok(())
         }
     }
 

@@ -44,9 +44,9 @@ describe("markdown actions", () => {
 
 describe("precheckImage", () => {
   const file = (type: string, size: number) => ({ type, size }) as File;
-  it("accepts raster images up to 8 MB and nothing else", () => {
+  it("accepts raster images up to 10 MB and nothing else", () => {
     expect(precheckImage(file("image/webp", 1000))).toBeNull();
     expect(precheckImage(file("image/svg+xml", 10))).toMatch(/JPEG/);
-    expect(precheckImage(file("image/png", 9 * 1024 * 1024))).toMatch(/8 MB/);
+    expect(precheckImage(file("image/png", 11 * 1024 * 1024))).toMatch(/10 MB/);
   });
 });

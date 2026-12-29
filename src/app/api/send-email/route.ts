@@ -8,7 +8,6 @@ export async function POST(request: NextRequest) {
 
     // Log env status (safely checking presence)
     console.log("API send-email endpoint hit.");
-    console.log("Env check - SMTP_HOST:", process.env.SMTP_HOST, "SMTP_USER:", process.env.SMTP_USER);
 
     if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
       console.error("SMTP Configuration variables are missing.");

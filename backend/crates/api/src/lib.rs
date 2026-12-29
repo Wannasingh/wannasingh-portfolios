@@ -7,6 +7,7 @@ pub mod extract;
 pub mod routes;
 pub mod session;
 pub mod state;
+pub mod throttle;
 
 pub use routes::router;
 pub use state::AppState;
