@@ -76,3 +76,23 @@ pub enum AppError {
     #[error(transparent)]
     Infra(#[from] InfraError),
 }
+
+#[cfg(test)]
+mod tests {
+    use super::OAuthFailure;
+
+    #[test]
+    fn oauth_failures_have_the_codes_the_web_app_expects() {
+        let codes = [
+            (OAuthFailure::NotConfigured, "oauth_not_configured"),
+            (OAuthFailure::InvalidState, "oauth_state"),
+            (OAuthFailure::Rejected, "oauth_rejected"),
+            (OAuthFailure::UnverifiedEmail, "oauth_unverified_email"),
+            (OAuthFailure::AlreadyLinked, "oauth_already_linked"),
+            (OAuthFailure::EmailInUse, "oauth_email_in_use"),
+        ];
+        for (failure, code) in codes {
+            assert_eq!(failure.code(), code);
+        }
+    }
+}

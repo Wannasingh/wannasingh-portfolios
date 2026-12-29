@@ -236,7 +236,8 @@ impl ProfileUpdate {
         let username = errors.collect("username", Username::parse(username));
         let bio = errors.collect("bio", parse_bio(bio));
         match (name, username, bio) {
-            (Some(name), Some(username), Some(bio)) if errors.is_empty() => Ok(Self {
+            // All three parsed means no field failed: `errors` is empty here.
+            (Some(name), Some(username), Some(bio)) => Ok(Self {
                 name,
                 username,
                 bio,
@@ -281,14 +282,13 @@ impl NewUser {
         let email = errors.collect("email", Email::parse(email));
         let password = errors.collect("password", Password::parse(password));
         match (name, username, email, password) {
-            (Some(name), Some(username), Some(email), Some(password)) if errors.is_empty() => {
-                Ok(Self {
-                    username,
-                    email,
-                    name,
-                    password,
-                })
-            }
+            // All four parsed means no field failed: `errors` is empty here.
+            (Some(name), Some(username), Some(email), Some(password)) => Ok(Self {
+                username,
+                email,
+                name,
+                password,
+            }),
             _ => Err(errors),
         }
     }

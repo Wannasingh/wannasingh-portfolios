@@ -211,6 +211,7 @@ mod tests {
     async fn admins_upload_into_dated_keys_and_read_them_back() {
         let storage = Arc::new(MemoryStorage::default());
         let media = MediaService::new(Some(storage.clone()), Arc::new(FixedClock));
+        assert!(media.enabled());
         let up = media
             .upload(&session(Role::Admin), "blog", Bytes::from_static(PNG))
             .await
