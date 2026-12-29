@@ -8,6 +8,15 @@
 //  * E2E, load and DAST run against a throwaway stack (internal network, random passwords, tmpfs
 //    database) built from the exact images that ship. Nothing touches staging data.
 
+// Slack has no default channel configured on this Jenkins; a notification must never fail a build.
+def notify(String color, String message) {
+    try {
+        slackSend(color: color, message: message)
+    } catch (Exception e) {
+        echo "Slack notification skipped: ${e.getMessage()}"
+    }
+}
+
 def deployTo(Map t) {
     withCredentials([
         sshUserPrivateKey(credentialsId: t.sshCred, keyFileVariable: 'DEPLOY_KEY'),
@@ -93,7 +102,7 @@ pipeline {
     stages {
         stage('1. Secret scan') {
             steps {
-                slackSend(color: 'good', message: "🟢 Started: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
+                notify('good', "🟢 Started: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
                 // Whole git history of this checkout; fails on verified and unverifiable secrets.
                 sh '''
                     set -eu
@@ -276,7 +285,7 @@ pipeline {
         stage('10. Approval for production') {
             when { anyOf { branch 'main'; branch 'release/*' } }
             steps {
-                slackSend(color: 'warning', message: "⏸️ Waiting for approval: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
+                notify('warning', "⏸️ Waiting for approval: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
                 input message: 'Approve deployment to Production?', ok: 'Deploy'
             }
         }
@@ -317,9 +326,9 @@ pipeline {
             '''
             cleanWs()
         }
-        success  { slackSend(color: 'good', message: "✅ Success: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
-        failure  { slackSend(color: 'danger', message: "❌ Failed: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
-        unstable { slackSend(color: 'warning', message: "⚠️ Unstable: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
-        aborted  { slackSend(color: '#808080', message: "🛑 Aborted: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        success  { notify('good', "✅ Success: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        failure  { notify('danger', "❌ Failed: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        unstable { notify('warning', "⚠️ Unstable: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
+        aborted  { notify('#808080', "🛑 Aborted: ${env.JOB_NAME} #${env.BUILD_NUMBER}") }
     }
 }
