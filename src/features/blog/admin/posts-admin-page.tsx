@@ -24,7 +24,9 @@ import { CategoriesPanel } from "@/features/blog/admin/categories-panel";
 import { categoryOptions } from "@/features/blog/admin/category-tree";
 import { SeriesPanel } from "@/features/blog/admin/series-panel";
 import { FeaturedCarousel } from "@/features/blog/featured-carousel";
-import { PostFeedItem } from "@/features/blog/post-feed-item";
+import { PostFeedItem, PostFeedItemSkeleton } from "@/features/blog/post-feed-item";
+import { PostHeroSkeleton } from "@/features/blog/post-hero";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 const STATUS_OPTIONS: Array<{ value: PostStatus; label: string }> = [
@@ -136,7 +138,9 @@ export default function PostsAdminPage() {
           </span>
         </Overline>
         {all.status === "loading" && (
-          <LoadingState label="loading carousel" className="min-h-[8rem]" />
+          <LoadingState label="Loading carousel">
+            <PostHeroSkeleton />
+          </LoadingState>
         )}
         {all.status === "error" && <ErrorState error={all.error} onRetry={all.reload} />}
         {all.status === "success" && live.length === 0 && (
@@ -215,7 +219,16 @@ export default function PostsAdminPage() {
       </div>
 
       {posts.status === "loading" && (
-        <LoadingState label="ls posts" className="min-h-[12rem]" />
+        <LoadingState label="Loading posts">
+          <Skeleton className="mt-4 h-2.5 w-14" />
+          <ul className="divide-y divide-dashed divide-border">
+            {Array.from({ length: 4 }, (_, i) => (
+              <li key={i}>
+                <PostFeedItemSkeleton />
+              </li>
+            ))}
+          </ul>
+        </LoadingState>
       )}
       {posts.status === "error" && <ErrorState error={posts.error} onRetry={posts.reload} />}
       {posts.status === "success" && posts.data.length === 0 && (

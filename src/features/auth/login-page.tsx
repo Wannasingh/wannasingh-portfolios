@@ -22,6 +22,7 @@ import {
   type FormErrors,
 } from "@/features/auth/form-errors";
 import { useNextPath } from "@/features/auth/use-next-path";
+import { AuthFormSkeleton } from "@/features/auth/auth-form-skeleton";
 
 export function LoginPage() {
   const next = useNextPath();
@@ -54,7 +55,7 @@ export function LoginPage() {
       : `/signup?next=${encodeURIComponent(next)}`;
 
   return (
-    <GuestOnly next={next}>
+    <GuestOnly next={next} fallback={<AuthFormSkeleton fields={2} />}>
       <PageColumn className="max-w-md">
         <PageHeader
           label="~/login"

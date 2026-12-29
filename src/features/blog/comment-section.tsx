@@ -8,6 +8,7 @@ import { plural } from "@/lib/format";
 import { Overline } from "@/components/ui/overline";
 import { TextLink } from "@/components/ui/text-link";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { CommentListSkeleton } from "@/features/blog/comment-list-skeleton";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuth } from "@/features/auth/auth-context";
 import { CommentComposer } from "@/features/blog/comment-composer";
@@ -166,7 +167,9 @@ export function CommentSection({
       )}
 
       {loaded.status === "loading" && (
-        <LoadingState label="loading comments" className="min-h-[8rem]" />
+        <LoadingState label="Loading comments">
+          <CommentListSkeleton />
+        </LoadingState>
       )}
       {loaded.status === "error" && (
         <ErrorState error={loaded.error} onRetry={loaded.reload} />

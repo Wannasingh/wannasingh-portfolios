@@ -49,6 +49,8 @@ async function iconPack(prefix: string) {
   return new Proxy(
     {},
     {
+      // Vitest checks `name in module` before reading an export, so answer that too.
+      has: (_target, prop) => prop !== "then",
       get: (_target, prop) =>
         prop === "then"
           ? undefined

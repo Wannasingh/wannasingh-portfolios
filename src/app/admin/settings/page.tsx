@@ -10,9 +10,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Loader2, Save, ArrowLeft, Upload, FileText } from "lucide-react";
+import { Save, ArrowLeft, Upload, FileText } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
+import { Spinner } from "@/components/ui/spinner";
 
 interface SystemSettings {
     id: string;
@@ -116,9 +119,9 @@ export default function AdminSettingsPage() {
 
     if (loading) {
         return (
-            <div className="flex items-center justify-center p-20">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
+            <LoadingState label="Loading">
+                <AdminPageSkeleton variant="form" />
+            </LoadingState>
         );
     }
 
@@ -142,7 +145,7 @@ export default function AdminSettingsPage() {
                     <h1 className="text-2xl font-bold">General Settings</h1>
                  </div>
                  <Button onClick={handleSave} disabled={saving}>
-                    {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                    {saving ? <Spinner className="mr-2" /> : <Save className="mr-2 h-4 w-4" />}
                     Save Changes
                  </Button>
             </div>
@@ -208,7 +211,7 @@ export default function AdminSettingsPage() {
                                         disabled={uploading}
                                     />
                                     <Button variant="outline" size="icon" type="button" disabled={uploading}>
-                                        {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                                        {uploading ? <Spinner /> : <Upload className="h-4 w-4" />}
                                     </Button>
                                 </div>
                             </div>

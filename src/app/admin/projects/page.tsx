@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, Pencil, Trash2, ArrowLeft, Save, Star, ExternalLink, Upload, Image as ImageIcon } from "lucide-react";
+import { Plus, Pencil, Trash2, ArrowLeft, Save, Star, ExternalLink, Upload, Image as ImageIcon } from "lucide-react";
 import { FaGithub } from "react-icons/fa6";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -23,6 +23,9 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
+import { Spinner } from "@/components/ui/spinner";
 
 export default function AdminProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -157,9 +160,9 @@ export default function AdminProjectsPage() {
 
   if (loading) {
       return (
-          <div className="min-h-screen flex items-center justify-center bg-background">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
+          <LoadingState label="Loading">
+              <AdminPageSkeleton variant="list" />
+          </LoadingState>
       );
   }
 
@@ -277,7 +280,7 @@ export default function AdminProjectsPage() {
                                 )}
                                 <div className="flex-1">
                                     <Label htmlFor="image-upload" className="cursor-pointer inline-flex h-9 items-center justify-center rounded-md bg-secondary px-4 py-2 text-sm font-medium shadow-sm hover:bg-secondary/80">
-                                        {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                                        {uploading ? <Spinner className="mr-2" /> : <Upload className="mr-2 h-4 w-4" />}
                                         {uploading ? "Uploading..." : "Upload Image"}
                                     </Label>
                                     <Input 
@@ -419,7 +422,7 @@ export default function AdminProjectsPage() {
                         <DialogFooter>
                             <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>Cancel</Button>
                             <Button type="submit" disabled={saving}>
-                                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                                {saving ? <Spinner className="mr-2" /> : <Save className="mr-2 h-4 w-4" />}
                                 Save Project
                             </Button>
                         </DialogFooter>

@@ -11,6 +11,7 @@ import { formatDate, readingTime } from "@/lib/format";
 import { PageColumn } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { PostPageSkeleton } from "@/features/blog/post-page-skeleton";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { useAuth } from "@/features/auth/auth-context";
 import { categoryColor, postHref } from "@/features/blog/category-color";
@@ -38,7 +39,11 @@ export default function PostPage({ slug }: Readonly<{ slug: string }>) {
   return (
     <PageColumn>
       <BackLink href="/blog">cd ../blog</BackLink>
-      {post.status === "loading" && <LoadingState label="cat post.md" />}
+      {post.status === "loading" && (
+        <LoadingState label="Loading post">
+          <PostPageSkeleton />
+        </LoadingState>
+      )}
       {post.status === "error" &&
         (post.error instanceof ApiError && post.error.status === 404 ? (
           <EmptyState

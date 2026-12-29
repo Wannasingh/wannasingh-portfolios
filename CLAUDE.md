@@ -60,6 +60,7 @@ Layers follow atomic design, but folders use the names the Next.js/React communi
 | Shared logic | `src/hooks/`, `src/lib/` | `useAsync`, `useActiveSection`, `useIsMobile`; `lib/format.ts` (dates, indexes, URLs), `lib/api/*` (Rust API client), `lib/themes.ts`. |
 
 Rules:
+* **shadcn/ui first.** Before writing any new component or style, look for it in shadcn/ui (`npx shadcn@latest view <name>`, style `new-york`) and add it with `npx shadcn@latest add <name>` (never overwrite existing files without checking the diff). Compose pages from shadcn primitives plus Tailwind utility classes; write custom CSS in `globals.css` only when shadcn has nothing for it, and say why in a comment. Loading states use shadcn `Skeleton` shaped like the real content (never "Loading…" text or a full-page spinner); in-flight buttons use shadcn `Spinner`.
 * **No duplicate components.** Before writing markup, check `components/ui` and `components/layout`. If the same piece appears twice, extract it there (or extend a variant, e.g. `Badge`) and use it in both places.
 * Features may import from `components/*`, `hooks`, `lib` and other features' `api.ts`; `components/*` never import from `features/*`.
 * Data for one domain is read in one place (`features/<domain>/api.ts`), never queried inline in a page or another feature.

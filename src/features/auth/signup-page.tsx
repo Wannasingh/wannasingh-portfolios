@@ -21,6 +21,7 @@ import {
   type FormErrors,
 } from "@/features/auth/form-errors";
 import { useNextPath } from "@/features/auth/use-next-path";
+import { AuthFormSkeleton } from "@/features/auth/auth-form-skeleton";
 
 const EMPTY = { name: "", username: "", email: "", password: "" };
 type SignupForm = typeof EMPTY;
@@ -93,7 +94,7 @@ export function SignupPage() {
     next === "/account" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
 
   return (
-    <GuestOnly next={next}>
+    <GuestOnly next={next} fallback={<AuthFormSkeleton fields={4} />}>
       <PageColumn className="max-w-md">
         <PageHeader
           label="~/signup"
