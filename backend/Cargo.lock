@@ -1427,6 +1427,8 @@ dependencies = [
  "axum",
  "axum-extra",
  "chrono",
+ "getrandom 0.3.4",
+ "hex",
  "portfolio-application",
  "portfolio-domain",
  "portfolio-infrastructure",

@@ -147,7 +147,12 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
             <span className="tabular-nums">{commentCount}</span>
           </a>
         </div>
-        <ShareMenu title={post.title} path={postHref(post)} />
+        <ShareMenu
+          slug={post.slug}
+          title={post.title}
+          path={postHref(post)}
+          initialCount={post.share_count}
+        />
       </div>
 
       <Neighbours previous={post.previous} next={post.next} />

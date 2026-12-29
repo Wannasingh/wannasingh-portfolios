@@ -14,7 +14,9 @@ use portfolio_application::blog::{
     PostFilter, PostLink, PostRecord, PostSummary,
 };
 use portfolio_application::InfraError;
-use portfolio_domain::blog::{CategoryId, CommentId, FeedCursor, PostDraft, PostId, PostStatus};
+use portfolio_domain::blog::{
+    CategoryId, CommentId, FeedCursor, PostDraft, PostId, PostStatus, ShareChannel,
+};
 use portfolio_domain::media::MediaKey;
 use portfolio_domain::UserId;
 use sqlx::FromRow;
@@ -65,6 +67,7 @@ struct SummaryRow {
     author_pic: Option<String>,
     like_count: i64,
     comment_count: i64,
+    share_count: i64,
 }
 
 impl TryFrom<SummaryRow> for PostSummary {
@@ -85,6 +88,7 @@ impl TryFrom<SummaryRow> for PostSummary {
             featured: r.featured,
             like_count: count(r.like_count),
             comment_count: count(r.comment_count),
+            share_count: count(r.share_count),
         })
     }
 }
@@ -402,6 +406,22 @@ impl BlogRepository for MariaDbBlogRepository {
             .await
             .map_err(db_err("media in use"))?;
         Ok(used != 0)
+    }
+
+    async fn record_share(
+        &self,
+        post: PostId,
+        sharer: &str,
+        channel: ShareChannel,
+    ) -> Result<u64, InfraError> {
+        Proc::call("sp_blog_post_share_record")
+            .bind(post)
+            .bind(sharer.to_owned())
+            .bind(channel.as_str())
+            .scalar(self.db.primary())
+            .await
+            .map(count)
+            .map_err(db_err("record share"))
     }
 
     async fn set_post_like(

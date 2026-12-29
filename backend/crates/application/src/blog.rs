@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use portfolio_domain::blog::{
     is_valid_slug, parse_category_name, parse_comment_text, post_slug, CategoryId, CommentId,
-    FeedCursor, FeedRequest, PostDraft, PostId, PostInput, PostStatus,
+    FeedCursor, FeedRequest, PostDraft, PostId, PostInput, PostStatus, ShareChannel,
 };
 use portfolio_domain::media::{media_keys_in, MediaKey};
 use portfolio_domain::{FieldErrors, Role, UserId};
@@ -53,6 +53,7 @@ pub struct PostSummary {
     pub featured: bool,
     pub like_count: u64,
     pub comment_count: u64,
+    pub share_count: u64,
 }
 
 impl PostSummary {
@@ -205,6 +206,13 @@ pub trait BlogRepository: Send + Sync {
         user: UserId,
         liked: bool,
     ) -> Result<LikeState, InfraError>;
+    /// Records one share (idempotent per sharer + channel) and returns the post's total.
+    async fn record_share(
+        &self,
+        post: PostId,
+        sharer: &str,
+        channel: ShareChannel,
+    ) -> Result<u64, InfraError>;
 
     async fn comments(
         &self,
@@ -430,6 +438,21 @@ impl BlogService {
     ) -> Result<LikeState, AppError> {
         self.published_post(id, viewer).await?;
         Ok(self.repo.set_post_like(id, viewer.user_id, liked).await?)
+    }
+
+    /// Anyone may share a published post. `sharer` is an opaque, already-hashed key for the
+    /// reader (signed-in user or anonymous cookie), so one reader counts once per channel.
+    pub async fn record_share(
+        &self,
+        id: PostId,
+        sharer: &str,
+        channel: ShareChannel,
+    ) -> Result<u64, AppError> {
+        match self.repo.post(id, None).await? {
+            Some(post) if post.status == PostStatus::Published => {}
+            _ => return Err(AppError::NotFound),
+        }
+        Ok(self.repo.record_share(id, sharer, channel).await?)
     }
 
     pub async fn comments(
@@ -749,6 +772,7 @@ mod tests {
             featured: false,
             like_count: 0,
             comment_count: 0,
+            share_count: 0,
         }
     }
 

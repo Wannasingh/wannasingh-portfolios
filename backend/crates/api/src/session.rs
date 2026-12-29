@@ -2,6 +2,8 @@
 //! - `wsh_session`: the session token. HttpOnly, SameSite=Lax, Secure by default, path `/`.
 //! - `wsh_oauth`: state + PKCE verifier + return path of one OAuth attempt. Signed,
 //!   HttpOnly, 10 minutes, scoped to the Google routes.
+//! - `wsh_reader`: a random id for an anonymous reader, so one reader's shares count once.
+//!   HttpOnly, SameSite=Lax, one year, scoped to the blog API. Holds nothing about the person.
 
 use axum::http::HeaderMap;
 use axum_extra::extract::cookie::{Cookie, CookieJar, Key, SameSite, SignedCookieJar};
@@ -10,6 +12,9 @@ use sha2::{Digest, Sha512};
 
 pub const SESSION_COOKIE: &str = "wsh_session";
 pub const OAUTH_COOKIE: &str = "wsh_oauth";
+pub const READER_COOKIE: &str = "wsh_reader";
+const READER_COOKIE_PATH: &str = "/api/v1/blog";
+const READER_TTL_DAYS: i64 = 365;
 const OAUTH_COOKIE_PATH: &str = "/api/v1/auth/google";
 const OAUTH_TTL_SECONDS: i64 = 600;
 
@@ -49,6 +54,27 @@ impl CookieSettings {
             .max_age(time::Duration::seconds(max_age))
             .build();
         jar.add(cookie)
+    }
+
+    /// The anonymous reader id, minting (and setting) a new one when the cookie is missing
+    /// or malformed. 32 hex characters from the OS random source.
+    pub fn reader(&self, jar: CookieJar) -> Result<(CookieJar, String), getrandom::Error> {
+        if let Some(id) = jar.get(READER_COOKIE).map(|c| c.value().to_owned()) {
+            if is_reader_id(&id) {
+                return Ok((jar, id));
+            }
+        }
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes)?;
+        let id = hex::encode(bytes);
+        let cookie = Cookie::build((READER_COOKIE, id.clone()))
+            .http_only(true)
+            .secure(self.secure)
+            .same_site(SameSite::Lax)
+            .path(READER_COOKIE_PATH)
+            .max_age(time::Duration::days(READER_TTL_DAYS))
+            .build();
+        Ok((jar.add(cookie), id))
     }
 
     pub fn clear(&self, jar: CookieJar) -> CookieJar {
@@ -112,6 +138,13 @@ pub fn safe_next(next: Option<&str>, fallback: &str) -> String {
     }
 }
 
+fn is_reader_id(value: &str) -> bool {
+    value.len() == 32
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 #[cfg(test)]
 mod tests {
     use axum::http::header::{COOKIE, SET_COOKIE};
@@ -120,6 +153,14 @@ mod tests {
     use super::*;
 
     const SECRET: &str = "0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn reader_ids_are_32_lower_hex() {
+        assert!(is_reader_id("0123456789abcdef0123456789abcdef"));
+        assert!(!is_reader_id("0123456789ABCDEF0123456789ABCDEF"));
+        assert!(!is_reader_id("short"));
+        assert!(!is_reader_id("0123456789abcdef0123456789abcdeg"));
+    }
 
     #[test]
     fn only_local_paths_are_allowed_after_login() {

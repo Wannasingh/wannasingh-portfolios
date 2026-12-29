@@ -242,8 +242,63 @@ impl FeedRequest {
     }
 }
 
+/// Where a reader shared a post. Stored as its `as_str` (008_post_shares.sql checks the set).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareChannel {
+    /// Copied the link.
+    Copy,
+    /// The device share sheet (Web Share API).
+    Native,
+    X,
+    LinkedIn,
+    Facebook,
+    Reddit,
+    HackerNews,
+    Email,
+}
+
+impl ShareChannel {
+    pub const ALL: [ShareChannel; 8] = [
+        Self::Copy,
+        Self::Native,
+        Self::X,
+        Self::LinkedIn,
+        Self::Facebook,
+        Self::Reddit,
+        Self::HackerNews,
+        Self::Email,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Copy => "copy",
+            Self::Native => "native",
+            Self::X => "x",
+            Self::LinkedIn => "linkedin",
+            Self::Facebook => "facebook",
+            Self::Reddit => "reddit",
+            Self::HackerNews => "hackernews",
+            Self::Email => "email",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.as_str() == raw)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn share_channels_round_trip_and_reject_others() {
+        for c in ShareChannel::ALL {
+            assert_eq!(ShareChannel::parse(c.as_str()), Some(c));
+        }
+        assert_eq!(ShareChannel::parse("X"), None);
+        assert_eq!(ShareChannel::parse("myspace"), None);
+        assert_eq!(ShareChannel::parse(""), None);
+    }
+
     use super::*;
 
     fn input<'a>(title: &'a str, content: &'a str, status: &'a str) -> PostInput<'a> {

@@ -1,4 +1,4 @@
-import { Heart, MessageSquare } from "lucide-react";
+import { Heart, MessageSquare, Share2 } from "lucide-react";
 import { UserAvatar } from "@/components/ui/user-avatar";
 import { Overline } from "@/components/ui/overline";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -48,6 +48,9 @@ export function PostMeta({
       <span className="flex items-center gap-1 font-mono tabular-nums" aria-label={`${post.comment_count} comments`}>
         <MessageSquare className="h-3.5 w-3.5" aria-hidden /> {post.comment_count}
       </span>
+      <span className="flex items-center gap-1 font-mono tabular-nums" aria-label={`${post.share_count} shares`}>
+        <Share2 className="h-3.5 w-3.5" aria-hidden /> {post.share_count}
+      </span>
     </div>
   );
 }
@@ -57,6 +60,7 @@ export function PostMetaSkeleton({ className }: Readonly<{ className?: string }>
     <div className={cn("flex items-center gap-4", className)}>
       <Skeleton className="h-5 w-5 rounded-full" />
       <Skeleton className="h-3 w-24" />
+      <Skeleton className="h-3 w-8" />
       <Skeleton className="h-3 w-8" />
       <Skeleton className="h-3 w-8" />
     </div>

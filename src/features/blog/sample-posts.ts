@@ -81,5 +81,6 @@ export const SAMPLE_POSTS: PostSummary[] = raw.map(
     featured: i === 0,
     like_count: 0,
     comment_count: 0,
+    share_count: 0,
   }),
 );

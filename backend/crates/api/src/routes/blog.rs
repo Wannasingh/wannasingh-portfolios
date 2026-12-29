@@ -4,13 +4,20 @@
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
+use axum_extra::extract::CookieJar;
 use chrono::{DateTime, SecondsFormat, Utc};
 use portfolio_application::blog::{
     AuthorRef, Category, CategoryRef, CommentInput, CommentView, LikeState, PostDetail, PostFilter,
     PostLink, PostPage, PostRecord, PostSummary,
 };
-use portfolio_domain::blog::{CategoryId, CommentId, FeedRequest, PostId, PostInput, PostStatus};
+use portfolio_application::ports::Session;
+use portfolio_application::{AppError, InfraError};
+use portfolio_domain::blog::{
+    CategoryId, CommentId, FeedRequest, PostId, PostInput, PostStatus, ShareChannel,
+};
+use portfolio_domain::FieldErrors;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::error::ApiError;
 use crate::extract::{Admin, ApiJson, MaybeSignedIn, SignedIn};
@@ -82,6 +89,7 @@ pub struct SummaryBody {
     featured: bool,
     like_count: u64,
     comment_count: u64,
+    share_count: u64,
 }
 
 impl From<PostSummary> for SummaryBody {
@@ -98,6 +106,7 @@ impl From<PostSummary> for SummaryBody {
             featured: p.featured,
             like_count: p.like_count,
             comment_count: p.comment_count,
+            share_count: p.share_count,
         }
     }
 }
@@ -352,6 +361,55 @@ pub async fn unlike(
     Ok(Json(
         state.blog.set_post_like(id, &viewer, false).await?.into(),
     ))
+}
+
+#[derive(Deserialize)]
+pub struct ShareRequest {
+    channel: String,
+}
+
+#[derive(Serialize)]
+pub struct ShareBody {
+    share_count: u64,
+}
+
+/// One reader = the signed-in user, or else the anonymous `wsh_reader` cookie. Hashed with
+/// a label so the stored key cannot be turned back into a user id or a cookie value.
+fn sharer_key(viewer: Option<&Session>, reader: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"wannasingh/share/v1\0");
+    match viewer {
+        Some(session) => hasher.update(format!("u:{}", session.user_id)),
+        None => hasher.update(format!("r:{reader}")),
+    }
+    hex::encode(hasher.finalize())
+}
+
+/// Public: count a share of a published post. Repeats by the same reader to the same
+/// channel do not add. Answers with the post's total from the database.
+pub async fn share(
+    State(state): State<AppState>,
+    MaybeSignedIn(viewer): MaybeSignedIn,
+    jar: CookieJar,
+    Path(slug): Path<String>,
+    ApiJson(body): ApiJson<ShareRequest>,
+) -> Result<(CookieJar, Json<ShareBody>), ApiError> {
+    let channel = ShareChannel::parse(&body.channel).ok_or_else(|| {
+        AppError::Validation(FieldErrors::single("channel", "Unknown share channel."))
+    })?;
+    let id = state.blog.post_id_for_slug(&slug).await?;
+    let (jar, reader) = match viewer {
+        Some(_) => (jar, String::new()),
+        None => state
+            .cookies
+            .reader(jar)
+            .map_err(|e| AppError::Infra(InfraError::new("random", e.to_string())))?,
+    };
+    let share_count = state
+        .blog
+        .record_share(id, &sharer_key(viewer.as_ref(), &reader), channel)
+        .await?;
+    Ok((jar, Json(ShareBody { share_count })))
 }
 
 pub async fn comments(

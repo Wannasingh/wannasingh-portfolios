@@ -20,6 +20,8 @@ import type {
   PostDetail,
   PostStatus,
   PostSummary,
+  ShareChannel,
+  ShareState,
   PublicProfile,
   RegisterRequest,
   UpdateProfileRequest,
@@ -83,6 +85,12 @@ export const blogApi = {
   unlike: (slug: string) =>
     api<LikeState>(`/blog/posts/${encodeURIComponent(slug)}/like`, {
       method: "DELETE",
+    }),
+  /** Counts a share (once per reader and channel) and returns the stored total. */
+  share: (slug: string, channel: ShareChannel) =>
+    api<ShareState>(`/blog/posts/${encodeURIComponent(slug)}/share`, {
+      method: "POST",
+      body: { channel },
     }),
   comments: (slug: string) =>
     api<Comment[]>(`/blog/posts/${encodeURIComponent(slug)}/comments`),

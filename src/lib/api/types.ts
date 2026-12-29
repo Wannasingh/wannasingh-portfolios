@@ -74,6 +74,21 @@ export interface Category {
 
 export type PostStatus = "draft" | "published";
 
+/** Matches `ShareChannel` in the Rust domain and the CHECK in 008_post_shares.sql. */
+export type ShareChannel =
+  | "copy"
+  | "native"
+  | "x"
+  | "linkedin"
+  | "facebook"
+  | "reddit"
+  | "hackernews"
+  | "email";
+
+export interface ShareState {
+  share_count: number;
+}
+
 export interface PostSummary {
   id: number;
   /** Public URL key: /blog/<slug>. */
@@ -88,6 +103,8 @@ export interface PostSummary {
   featured: boolean;
   like_count: number;
   comment_count: number;
+  /** Distinct readers × channels who shared it (read from the database). */
+  share_count: number;
 }
 
 export interface PostLink {

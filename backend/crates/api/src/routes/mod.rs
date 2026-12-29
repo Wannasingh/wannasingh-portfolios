@@ -44,6 +44,7 @@ pub fn router(state: AppState) -> Router {
             "/blog/posts/{slug}/like",
             post(blog::like).delete(blog::unlike),
         )
+        .route("/blog/posts/{slug}/share", post(blog::share))
         .route(
             "/blog/posts/{slug}/comments",
             get(blog::comments).post(blog::add_comment),

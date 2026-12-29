@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAsync } from "@/hooks/use-async";
 import { blogApi } from "@/lib/api/endpoints";
 import type { Comment } from "@/lib/api/types";
@@ -63,7 +63,16 @@ export function CommentSection({
   const signedIn = status === "authenticated";
   const next = encodeURIComponent(`/blog/${postSlug}#comments`);
 
-  const upsert = (comment: Comment) =>
+  // The server is the source of truth: after every change the whole list (and so the
+  // count) is read back from the database. The local update only bridges that round trip.
+  const resync = useCallback(() => {
+    blogApi
+      .comments(postSlug)
+      .then(setComments)
+      .catch(() => undefined);
+  }, [postSlug]);
+
+  const applyLocal = (comment: Comment) =>
     setComments((list) =>
       list.some((c) => c.id === comment.id)
         ? list.map((c) => (c.id === comment.id ? comment : c))
@@ -71,7 +80,7 @@ export function CommentSection({
     );
 
   // Mirrors the API: a deleted comment with live replies stays as a placeholder.
-  const removeLocal = (id: number) =>
+  const removeOnly = (id: number) =>
     setComments((list) => {
       const marked = list.map((c) =>
         c.id === id
@@ -90,6 +99,15 @@ export function CommentSection({
       );
       return marked.filter((c) => !c.deleted || liveParents.has(c.id));
     });
+
+  const upsert = (comment: Comment) => {
+    applyLocal(comment);
+    resync();
+  };
+  const removeLocal = (id: number) => {
+    removeOnly(id);
+    resync();
+  };
 
   const count = liveCount(comments);
 
