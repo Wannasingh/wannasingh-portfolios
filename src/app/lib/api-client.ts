@@ -178,7 +178,7 @@ class QueryBuilder {
     let result: { data: any; error: any };
     
     if (typeof window === 'undefined') {
-      // Server-side: run directly against Postgres pool
+      // Server-side: run directly against the MariaDB pool
       const { executeDbQuery } = await import('./db-executor');
       result = await executeDbQuery(this.desc);
     } else {

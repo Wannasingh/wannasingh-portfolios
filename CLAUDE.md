@@ -4,7 +4,7 @@ This guide outlines common development commands, test commands, and coding stand
 
 ## Development Commands
 
-* **Start Development Server**: `npm run dev`
+* **Start Development Server**: `npm run dev` (runs `infisical run --env=dev -- next dev`; needs `infisical login` once)
 * **Build Project**: `npm run build`
 * **Start Production Server**: `npm run start`
 * **Format Code**: `npm run format` (Runs Prettier)
@@ -19,6 +19,14 @@ This guide outlines common development commands, test commands, and coding stand
 
 ## Coding Standards & Rules
 
+* **Configuration (Infisical only)**:
+  * All configuration and secrets come from Infisical project `Wannsingh-Portfolio` (`https://infisical.tail3c81d5.ts.net`, envs `dev` / `staging` / `prod`). Never create a `.env` file.
+  * Run anything that needs config through `infisical run --env=<env> -- <command>` (`npm run dev` already does this). Jenkins deploys with `infisical export` into a temporary 0600 file that is deleted after `docker compose up`.
+* **Database (MariaDB)**:
+  * MariaDB 12.3, same topology as Learian: prod on Galera `sg_osaka` through the Singapore host socket; staging/dev on the Osaka primaries (`:3316` / `:3317`) with Singapore replicas. Database name `wannasingh_portfolio`.
+  * `MARIADB_URL` is the primary (writes + admin reads), `MARIADB_REPLICA_URL` (dev/staging only) serves public reads.
+  * Schema and seed live in `database/mariadb/`, provisioning scripts in `deployment/mariadb/`. Apply DDL on the primary only, never on a replica. `database/legacy-postgres/` is history only.
+  * SQL uses `?` placeholders and backtick identifiers; MariaDB has no `UPDATE ... RETURNING`, so write then read back by id. Array columns are JSON.
 * **Database Client Usage**: 
   * Do **NOT** use `supabase` packages or clients.
   * Use the query builder client `db` imported from `@/app/lib/api-client`.

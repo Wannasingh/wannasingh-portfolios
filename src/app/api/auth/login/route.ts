@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
       action: 'select',
       filters: [{ type: 'eq', field: 'email', value: email }],
       singleFlag: true,
-    });
+    }, { readFrom: 'primary' });
 
     if (dbError) {
       console.error('[Login Route] DB Select Error:', dbError);

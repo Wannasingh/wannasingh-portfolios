@@ -1,8 +1,6 @@
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL
-});
+// Usage: infisical run --env=dev -- npx tsx scripts/add-oci-skills.ts
+import { randomUUID } from 'crypto';
+import { closeDb, execute, queryRows } from '../src/app/lib/mariadb-client';
 
 async function run() {
   try {
@@ -19,22 +17,23 @@ async function run() {
     
     for (const skill of ociSkills) {
       console.log(`Checking skill: "${skill.name}"...`);
-      const checkRes = await pool.query(
-        'SELECT id FROM public.skills WHERE name = $1 AND category_id = $2', 
-        [skill.name, dbCategoryId]
+      const existing = await queryRows(
+        'SELECT `id` FROM `skills` WHERE `name` = ? AND `category_id` = ?',
+        [skill.name, dbCategoryId],
+        'primary'
       );
-      
-      if (checkRes.rows.length > 0) {
+
+      if (existing.length > 0) {
         console.log(`Skill "${skill.name}" already exists. Updating order...`);
-        await pool.query(
-          'UPDATE public.skills SET display_order = $1 WHERE id = $2',
-          [skill.display_order, checkRes.rows[0].id]
-        );
+        await execute('UPDATE `skills` SET `display_order` = ? WHERE `id` = ?', [
+          skill.display_order,
+          existing[0].id,
+        ]);
       } else {
         console.log(`Inserting new skill "${skill.name}"...`);
-        await pool.query(
-          'INSERT INTO public.skills (name, icon_key, category_id, display_order) VALUES ($1, $2, $3, $4)',
-          [skill.name, skill.icon_key, dbCategoryId, skill.display_order]
+        await execute(
+          'INSERT INTO `skills` (`id`, `name`, `icon_key`, `category_id`, `display_order`) VALUES (?, ?, ?, ?, ?)',
+          [randomUUID(), skill.name, skill.icon_key, dbCategoryId, skill.display_order]
         );
       }
     }
@@ -43,7 +42,7 @@ async function run() {
   } catch (err) {
     console.error('Error seeding OCI skills:', err);
   } finally {
-    await pool.end();
+    await closeDb();
   }
 }
 

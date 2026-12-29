@@ -1,18 +1,16 @@
-import { Pool } from 'pg';
-
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL
-});
+// Usage: infisical run --env=dev -- npx tsx scripts/query-db.ts
+import { closeDb, queryRows } from '../src/app/lib/mariadb-client';
 
 async function run() {
   try {
-    const res = await pool.query('SELECT id, title, category FROM public.projects');
+    const rows = await queryRows('SELECT `id`, `title`, `category` FROM `projects`', [], 'primary');
     console.log('--- PROJECTS IN DATABASE ---');
-    console.log(JSON.stringify(res.rows, null, 2));
+    console.log(JSON.stringify(rows, null, 2));
   } catch (err) {
     console.error('Error querying database:', err);
+    process.exitCode = 1;
   } finally {
-    await pool.end();
+    await closeDb();
   }
 }
 

@@ -45,3 +45,7 @@ next-env.d.ts
 eslint-report.json
 
 database/oracle_migrations/save_secrets.js
+
+# Infisical (config is committed in .infisical.json; tokens never are)
+.infisical-token
+**/.infisical-token

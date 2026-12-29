@@ -1,31 +1,28 @@
-import fs from 'fs';
-
-// Load env files automatically using native Node.js feature (Node v20.6+)
-if (fs.existsSync('.env.local')) {
-  process.loadEnvFile('.env.local');
-} else if (fs.existsSync('.env')) {
-  process.loadEnvFile('.env');
-}
-
+// Usage: infisical run --env=<dev|staging|prod> -- npx tsx scripts/hash-admin-password.ts <email> <password>
 async function main() {
   const email = process.argv[2];
   const password = process.argv[3];
   if (!email || !password) {
-    console.error('Usage: npx tsx scripts/hash-admin-password.ts <email> <password>');
+    console.error('Usage: infisical run --env=dev -- npx tsx scripts/hash-admin-password.ts <email> <password>');
     process.exit(1);
   }
 
+  const { hashPassword } = await import('../src/app/lib/auth-utils');
+  const { execute, closeDb } = await import('../src/app/lib/mariadb-client');
   try {
-    const { hashPassword } = await import('../src/app/lib/auth-utils');
-    const { query } = await import('../src/app/lib/pg-client');
-
     const hash = hashPassword(password);
-    await query('UPDATE public.admin_emails SET password_hash = $1 WHERE email = $2', [hash, email]);
-    console.log(`Password hash successfully set for ${email}`);
-    process.exit(0);
+    const result = await execute('UPDATE `admin_emails` SET `password_hash` = ? WHERE `email` = ?', [hash, email]);
+    if (result.affectedRows === 0) {
+      console.error(`No admin_emails row for ${email}`);
+      process.exitCode = 1;
+    } else {
+      console.log(`Password hash successfully set for ${email}`);
+    }
   } catch (error) {
     console.error('Failed to hash and update password:', error);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    await closeDb();
   }
 }
 

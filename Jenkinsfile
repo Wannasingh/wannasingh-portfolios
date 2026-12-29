@@ -15,9 +15,20 @@ pipeline {
         STAGING_URL      = "https://staging.wannasingh.dev"
         PRODUCTION_URL   = "https://wannasingh.dev"
         
+        // Hosts (Tailscale), same as Learian: staging on Osaka, production on Singapore
+        STAGING_IP       = "100.67.223.61"
+        PRODUCTION_IP    = "100.103.57.87"
+        STAGING_SSH_CRED_ID    = "tokyo-ssh-key"
+        PRODUCTION_SSH_CRED_ID = "singapore-ssh-key"
+
+        // Infisical project "Wannsingh-Portfolio" (envs: dev, staging, prod)
+        INFISICAL_DOMAIN       = "https://infisical.tail3c81d5.ts.net"
+        INFISICAL_PROJECT_ID   = "0b5e25e0-4cec-49f8-b164-c92e05e7de50"
+        INFISICAL_STAGING_CREDS_ID = "portfolio-infisical-staging"
+        INFISICAL_PROD_CREDS_ID    = "portfolio-infisical-prod"
+
         // Credentials IDs
         DOCKER_CREDS     = credentials("docker-registry-creds")
-        APPS_KEY         = credentials("apps-ssh-key")
         SONAR_TOKEN      = credentials("sonarqube-token")
         SLACK_WEBHOOK_URL = credentials("slack-webhook-token")
     }
@@ -91,7 +102,8 @@ pipeline {
                 sh "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL ${IMAGE_NAME}:${IMAGE_TAG}"
                 
                 script {
-                    if (env.BRANCH_NAME == 'main' || env.BRANCH_NAME.startsWith('release/')) {
+                    // develop pushes too: staging runs on Osaka and pulls the image from the registry.
+                    if (env.BRANCH_NAME == 'main' || env.BRANCH_NAME == 'develop' || env.BRANCH_NAME.startsWith('release/')) {
                         echo "⬆️ Pushing Image to OCI Registry..."
                         sh """
                             echo \$DOCKER_CREDS_PSW | docker login ap-singapore-1.ocir.io -u \$DOCKER_CREDS_USR --password-stdin
@@ -113,39 +125,53 @@ pipeline {
                 }
             }
             steps {
-                echo "🚀 Deploying to Staging Apps VM..."
-                withCredentials([string(credentialsId: 'vault-root-token', variable: 'VAULT_TOKEN')]) {
+                echo "🚀 Deploying to Staging (Osaka) via Infisical SSOT..."
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: "${STAGING_SSH_CRED_ID}", keyFileVariable: 'DEPLOY_KEY'),
+                    usernamePassword(credentialsId: "${INFISICAL_STAGING_CREDS_ID}", usernameVariable: 'INFISICAL_CLIENT_ID', passwordVariable: 'INFISICAL_CLIENT_SECRET')
+                ]) {
+                    sh 'ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$STAGING_IP" "mkdir -p /home/ubuntu/portfolio-staging"'
+                    sh 'scp -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" docker-compose.staging.yml ubuntu@"$STAGING_IP":/home/ubuntu/portfolio-staging/docker-compose.yml'
                     sh '''
                         set +x
-                        echo "🔒 Fetching staging secrets from Vault..."
-                        
-                        cat << 'EOF' > parse_vault.py
-import sys, json
-try:
-    resp = json.load(sys.stdin)
-    data = resp.get('data', {}).get('data', {})
-    for k, v in data.items():
-        print(f"{k}={v}")
-except Exception:
-    pass
-EOF
+                        (
+                          echo "DOCKER_PSW='$DOCKER_CREDS_PSW'"
+                          echo "DOCKER_USR='$DOCKER_CREDS_USR'"
+                          echo "REGISTRY='$REGISTRY'"
+                          echo "PORTFOLIO_IMAGE='$IMAGE_NAME:$IMAGE_TAG'"
+                          echo "INFISICAL_CLIENT_ID='$INFISICAL_CLIENT_ID'"
+                          echo "INFISICAL_CLIENT_SECRET='$INFISICAL_CLIENT_SECRET'"
+                          echo "INFISICAL_PROJECT_ID='$INFISICAL_PROJECT_ID'"
+                          echo "INFISICAL_DOMAIN='$INFISICAL_DOMAIN'"
+                          cat <<'REMOTE_SSH'
+set -e
+cd /home/ubuntu/portfolio-staging
 
-                        > .env.staging
-                        curl -s -H "X-Vault-Token: $VAULT_TOKEN" https://vault.wannasingh.dev/v1/secret/data/wannasingh-portfolio/shared | python3 parse_vault.py >> .env.staging || true
-                        curl -s -H "X-Vault-Token: $VAULT_TOKEN" https://vault.wannasingh.dev/v1/secret/data/wannasingh-portfolio/staging | python3 parse_vault.py >> .env.staging || true
+echo "🔒 Authenticating with Infisical..."
+INFISICAL_TOKEN=$(infisical login --method universal-auth --client-id "$INFISICAL_CLIENT_ID" --client-secret "$INFISICAL_CLIENT_SECRET" --domain "$INFISICAL_DOMAIN" --plain --silent)
+unset INFISICAL_CLIENT_SECRET
 
-                        scp -i $APPS_KEY -o StrictHostKeyChecking=no docker-compose.staging.yml ubuntu@64.110.115.33:/home/ubuntu/portfolio-docker-compose-staging.yml
-                        scp -i $APPS_KEY -o StrictHostKeyChecking=no .env.staging ubuntu@64.110.115.33:/home/ubuntu/.env
-                        
-                        ssh -i $APPS_KEY -o StrictHostKeyChecking=no ubuntu@64.110.115.33 "
-                            chmod 600 /home/ubuntu/.env
-                            echo $DOCKER_CREDS_PSW | docker login ap-singapore-1.ocir.io -u $DOCKER_CREDS_USR --password-stdin
-                            IMAGE_TAG=$IMAGE_TAG docker compose -p portfolio-staging -f portfolio-docker-compose-staging.yml pull
-                            IMAGE_TAG=$IMAGE_TAG docker compose -p portfolio-staging -f portfolio-docker-compose-staging.yml up -d
-                            docker logout ap-singapore-1.ocir.io
-                        "
-                        rm -f .env.staging parse_vault.py
-                        set -x
+ENV_PATH="/tmp/.env.portfolio-staging.$$"
+umask 077
+trap 'rm -f "$ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
+infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env staging --token "$INFISICAL_TOKEN" > "$ENV_PATH"
+chmod 600 "$ENV_PATH"
+grep -q '^MARIADB_URL=' "$ENV_PATH" || { echo "MARIADB_URL is missing in Infisical env staging" >&2; exit 1; }
+
+export PORTFOLIO_IMAGE
+export STAGING_ENV_FILE="$ENV_PATH"
+
+echo "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin
+unset DOCKER_PSW
+
+docker compose -p portfolio-staging -f docker-compose.yml pull portfolio
+docker compose -p portfolio-staging -f docker-compose.yml up -d --wait --remove-orphans portfolio
+docker logout "$REGISTRY"
+
+rm -f "$ENV_PATH"
+echo "✅ Staging (Osaka) deployment complete."
+REMOTE_SSH
+                        ) | ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$STAGING_IP" bash -s
                     '''
                 }
             }
@@ -196,39 +222,53 @@ EOF
                 }
             }
             steps {
-                echo "🔥 Deploying to Production Apps VM..."
-                withCredentials([string(credentialsId: 'vault-root-token', variable: 'VAULT_TOKEN')]) {
+                echo "🚀 Deploying to Production (Singapore) via Infisical SSOT..."
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: "${PRODUCTION_SSH_CRED_ID}", keyFileVariable: 'DEPLOY_KEY'),
+                    usernamePassword(credentialsId: "${INFISICAL_PROD_CREDS_ID}", usernameVariable: 'INFISICAL_CLIENT_ID', passwordVariable: 'INFISICAL_CLIENT_SECRET')
+                ]) {
+                    sh 'ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$PRODUCTION_IP" "mkdir -p /home/ubuntu/portfolio-production"'
+                    sh 'scp -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" docker-compose.prod.yml ubuntu@"$PRODUCTION_IP":/home/ubuntu/portfolio-production/docker-compose.yml'
                     sh '''
                         set +x
-                        echo "🔒 Fetching production secrets from Vault..."
-                        
-                        cat << 'EOF' > parse_vault.py
-import sys, json
-try:
-    resp = json.load(sys.stdin)
-    data = resp.get('data', {}).get('data', {})
-    for k, v in data.items():
-        print(f"{k}={v}")
-except Exception:
-    pass
-EOF
+                        (
+                          echo "DOCKER_PSW='$DOCKER_CREDS_PSW'"
+                          echo "DOCKER_USR='$DOCKER_CREDS_USR'"
+                          echo "REGISTRY='$REGISTRY'"
+                          echo "PORTFOLIO_IMAGE='$IMAGE_NAME:$IMAGE_TAG'"
+                          echo "INFISICAL_CLIENT_ID='$INFISICAL_CLIENT_ID'"
+                          echo "INFISICAL_CLIENT_SECRET='$INFISICAL_CLIENT_SECRET'"
+                          echo "INFISICAL_PROJECT_ID='$INFISICAL_PROJECT_ID'"
+                          echo "INFISICAL_DOMAIN='$INFISICAL_DOMAIN'"
+                          cat <<'REMOTE_SSH'
+set -e
+cd /home/ubuntu/portfolio-production
 
-                        > .env.prod
-                        curl -s -H "X-Vault-Token: $VAULT_TOKEN" https://vault.wannasingh.dev/v1/secret/data/wannasingh-portfolio/shared | python3 parse_vault.py >> .env.prod || true
-                        curl -s -H "X-Vault-Token: $VAULT_TOKEN" https://vault.wannasingh.dev/v1/secret/data/wannasingh-portfolio/production | python3 parse_vault.py >> .env.prod || true
+echo "🔒 Authenticating with Infisical..."
+INFISICAL_TOKEN=$(infisical login --method universal-auth --client-id "$INFISICAL_CLIENT_ID" --client-secret "$INFISICAL_CLIENT_SECRET" --domain "$INFISICAL_DOMAIN" --plain --silent)
+unset INFISICAL_CLIENT_SECRET
 
-                        scp -i $APPS_KEY -o StrictHostKeyChecking=no docker-compose.prod.yml ubuntu@64.110.115.33:/home/ubuntu/portfolio-docker-compose.yml
-                        scp -i $APPS_KEY -o StrictHostKeyChecking=no .env.prod ubuntu@64.110.115.33:/home/ubuntu/.env
-                        
-                        ssh -i $APPS_KEY -o StrictHostKeyChecking=no ubuntu@64.110.115.33 "
-                            chmod 600 /home/ubuntu/.env
-                            echo $DOCKER_CREDS_PSW | docker login ap-singapore-1.ocir.io -u $DOCKER_CREDS_USR --password-stdin
-                            IMAGE_TAG=$IMAGE_TAG docker compose -p portfolio-prod -f portfolio-docker-compose.yml pull
-                            IMAGE_TAG=$IMAGE_TAG docker compose -p portfolio-prod -f portfolio-docker-compose.yml up -d
-                            docker logout ap-singapore-1.ocir.io
-                        "
-                        rm -f .env.prod parse_vault.py
-                        set -x
+ENV_PATH="/tmp/.env.portfolio-prod.$$"
+umask 077
+trap 'rm -f "$ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
+infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env prod --token "$INFISICAL_TOKEN" > "$ENV_PATH"
+chmod 600 "$ENV_PATH"
+grep -q '^MARIADB_URL=' "$ENV_PATH" || { echo "MARIADB_URL is missing in Infisical env prod" >&2; exit 1; }
+
+export PORTFOLIO_IMAGE
+export PRODUCTION_ENV_FILE="$ENV_PATH"
+
+echo "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin
+unset DOCKER_PSW
+
+docker compose -p portfolio-prod -f docker-compose.yml pull portfolio
+docker compose -p portfolio-prod -f docker-compose.yml up -d --wait --remove-orphans portfolio
+docker logout "$REGISTRY"
+
+rm -f "$ENV_PATH"
+echo "✅ Production (Singapore) deployment complete."
+REMOTE_SSH
+                        ) | ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$PRODUCTION_IP" bash -s
                     '''
                 }
                 echo "✅ Smoke Test..."

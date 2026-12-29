@@ -15,21 +15,23 @@ export async function POST(req: NextRequest) {
     
     const ADMIN_ONLY_TABLES = ['admin_emails', 'system_settings'];
     const requiresAuth = !isRead || ADMIN_ONLY_TABLES.includes(body.table);
-    
+
+    // Logged-in admins read from the primary so they never see replication lag after an edit.
+    const sessionCookie = req.cookies.get('session');
+    const isAuthenticated = !!sessionCookie && !!verifyJWT(sessionCookie.value);
+
     if (requiresAuth) {
       // Check auth cookie for write or sensitive operations
-      const sessionCookie = req.cookies.get('session');
       if (!sessionCookie) {
         return secureJsonResponse({ error: 'Unauthorized: No session cookie' }, { status: 401 });
       }
 
-      const payload = verifyJWT(sessionCookie.value);
-      if (!payload) {
+      if (!isAuthenticated) {
         return secureJsonResponse({ error: 'Unauthorized: Invalid token' }, { status: 401 });
       }
     }
 
-    const result = await executeDbQuery(body);
+    const result = await executeDbQuery(body, { readFrom: isAuthenticated ? 'primary' : 'replica' });
     return secureJsonResponse(result);
   } catch (err: unknown) {
     console.error('db-gateway endpoint error:', err);

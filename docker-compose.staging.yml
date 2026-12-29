@@ -1,16 +1,25 @@
-version: '3.8'
-
+# Portfolio staging on Osaka (100.67.223.61), same layout as learian-staging.
+# Configuration comes only from Infisical project Wannsingh-Portfolio, env "staging":
+# the Jenkins deploy runs `infisical export` into a 0600 file under /tmp and removes it afterwards.
+# Database: learian-staging-mariadb primary (Osaka :3316) + Singapore replica (:3316), database wannasingh_portfolio.
 services:
   portfolio:
-    image: ap-singapore-1.ocir.io/axwlz6nlaqwo/wannasingh-portfolio:${IMAGE_TAG:-latest}
-    container_name: wannasingh_portfolio_staging
+    image: ${PORTFOLIO_IMAGE:?set by the Jenkins deploy}
+    container_name: wannasingh-portfolio-staging
     restart: unless-stopped
+    # Loopback only: host nginx / cloudflared proxies staging.wannasingh.dev to it.
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3021:3000"
     env_file:
-      - .env
+      - ${STAGING_ENV_FILE:?set by the Jenkins deploy from infisical export}
     environment:
       - NODE_ENV=production
+      - APP_ENV=staging
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/"]
       interval: 30s
