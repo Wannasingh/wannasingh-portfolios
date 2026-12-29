@@ -100,9 +100,59 @@ pipeline {
     }
 
     stages {
-        stage('1. Secret scan') {
+        stage('0. Credentials preflight') {
             steps {
                 notify('good', "🟢 Started: ${env.JOB_NAME} #${env.BUILD_NUMBER} (<${env.BUILD_URL}|Open>)")
+                // Every credential the pipeline uses, tested up front; only OK/FAIL and key names are printed.
+                withCredentials([
+                    usernamePassword(credentialsId: 'portfolio-infisical-staging', usernameVariable: 'IFS_STAGING_ID', passwordVariable: 'IFS_STAGING_SECRET'),
+                    usernamePassword(credentialsId: 'portfolio-infisical-prod', usernameVariable: 'IFS_PROD_ID', passwordVariable: 'IFS_PROD_SECRET'),
+                    usernamePassword(credentialsId: 'jira-api-creds', usernameVariable: 'JIRA_USER', passwordVariable: 'JIRA_TOKEN'),
+                    usernamePassword(credentialsId: 'github-pat', usernameVariable: 'GITHUB_USER', passwordVariable: 'GITHUB_TOKEN'),
+                    string(credentialsId: 'slack-bot-token', variable: 'SLACK_TOKEN'),
+                ]) {
+                    sh 'set +x; python3 scripts/ci/preflight.py'
+                }
+                withCredentials([usernamePassword(credentialsId: 'docker-registry-creds', usernameVariable: 'REG_USR', passwordVariable: 'REG_PSW')]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        cfg="$(mktemp -d)"
+                        trap 'rm -rf "$cfg"' EXIT
+                        if printf '%s' "$REG_PSW" | DOCKER_CONFIG="$cfg" docker login "$REGISTRY_HOST" --username "$REG_USR" --password-stdin >/dev/null 2>&1; then
+                            echo "[OK] docker-registry-creds: sign-in to $REGISTRY_HOST"
+                        else
+                            echo "[FAIL] docker-registry-creds: sign-in to $REGISTRY_HOST"; exit 1
+                        fi
+                    '''
+                }
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'tokyo-ssh-key', keyFileVariable: 'KEY_OSAKA'),
+                    sshUserPrivateKey(credentialsId: 'singapore-ssh-key', keyFileVariable: 'KEY_SG'),
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        rc=0
+                        check() {
+                            if out="$(ssh -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 \
+                                -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" -i "$2" "ubuntu@$3" \
+                                'for t in docker infisical curl base64 mktemp; do command -v "$t" >/dev/null || echo "missing $t"; done; docker compose version >/dev/null 2>&1 || echo "missing docker compose"' 2>&1)"; then
+                                if [ -z "$out" ]; then echo "[OK] $1: ssh to $3, deploy tools present"; else echo "[FAIL] $1: $out"; rc=1; fi
+                            else
+                                echo "[FAIL] $1: ssh to $3 refused"; rc=1
+                            fi
+                        }
+                        check tokyo-ssh-key "$KEY_OSAKA" "$STAGING_IP"
+                        check singapore-ssh-key "$KEY_SG" "$PRODUCTION_IP"
+                        exit $rc
+                    '''
+                }
+            }
+        }
+
+        stage('1. Secret scan') {
+            steps {
                 // Whole git history of this checkout; fails on verified and unverifiable secrets.
                 sh '''
                     set -eu
