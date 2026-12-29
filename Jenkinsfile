@@ -8,10 +8,11 @@
 //  * E2E, load and DAST run against a throwaway stack (internal network, random passwords, tmpfs
 //    database) built from the exact images that ship. Nothing touches staging data.
 
-// Slack has no default channel configured on this Jenkins; a notification must never fail a build.
+// Same Slack channel and bot token as Learian; a notification must never fail a build.
 def notify(String color, String message) {
     try {
-        slackSend(color: color, message: message)
+        slackSend(channel: '#learian-deployments', tokenCredentialId: 'slack-bot-token', color: color,
+                  message: "*Portfolio* ${message}\n• *Branch:* `${env.BRANCH_NAME}`")
     } catch (Exception e) {
         echo "Slack notification skipped: ${e.getMessage()}"
     }
