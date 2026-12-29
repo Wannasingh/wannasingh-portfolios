@@ -1,0 +1,12 @@
+# cargo audit policy (PF-26). Every ignore needs a reason and is re-checked when sqlx is upgraded.
+[advisories]
+ignore = [
+  # libsqlite3-sys (C SQLite CVE): only listed in Cargo.lock because sqlx-macros-core
+  # declares its optional SQLite driver. We build sqlx with the mysql feature only; the
+  # Dockerfile tester stage fails if `cargo tree -i libsqlite3-sys` ever finds it built.
+  "RUSTSEC-2026-0459",
+  # rsa "Marvin" timing side channel: no fixed rsa release exists. The attack needs a
+  # private-key decryption/signing oracle; sqlx-mysql only uses rsa to encrypt the login
+  # password with the server's *public* key (caching_sha2_password), never a private key.
+  "RUSTSEC-2023-0071",
+]
