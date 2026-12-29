@@ -44,10 +44,10 @@ export async function createPost(request: APIRequestContext, title: string, cont
 export async function signUp(page: Page, tag: string) {
   const username = `e2e_${tag}`.slice(0, 30);
   await page.goto("/signup");
-  await page.getByLabel("Name").fill(`E2E ${tag}`);
+  await page.getByLabel("Name", { exact: true }).fill(`E2E ${tag}`);
   await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Email").fill(`${username}@example.test`);
-  await page.getByLabel("Password").fill(`pw-${tag}-0123456789`);
+  await page.getByLabel("Email", { exact: true }).fill(`${username}@example.test`);
+  await page.getByLabel("Password", { exact: true }).fill(`pw-${tag}-0123456789`);
   await page.getByRole("button", { name: /create account/i }).click();
   await expect(page).not.toHaveURL(/\/signup/);
   return username;

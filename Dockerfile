@@ -48,6 +48,10 @@ RUN apk upgrade --no-cache \
            /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 ENV NODE_ENV production
+# Server components read BACKEND_URL at runtime (features/*/api.server.ts); without it they
+# fall back to 127.0.0.1:8080, which is nothing inside this container.
+ARG BACKEND_URL=http://api:8080
+ENV BACKEND_URL=$BACKEND_URL
 ENV NEXT_TELEMETRY_DISABLED 1
 
 # Don't run as root

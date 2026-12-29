@@ -95,6 +95,8 @@ CADDY
   docker create --name "$id-tls" --network "$net" --network-alias web.ci.test \
     --cap-drop ALL --security-opt no-new-privileges:true \
     "$CADDY_IMAGE" caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+  # umask 077 made it owner-only; Caddy runs with every capability dropped and cannot override that.
+  chmod 644 "$tmp/Caddyfile"
   docker cp "$tmp/Caddyfile" "$id-tls:/etc/caddy/Caddyfile"
   docker start "$id-tls" >/dev/null
 
