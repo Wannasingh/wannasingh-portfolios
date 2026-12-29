@@ -368,8 +368,8 @@ mod tests {
             ("JWT_SECRET", SECRET),
         ];
         for json in [
-            r#"{"client_id":"abc.apps.googleusercontent.com","project_id":"wannasingh","client_secret":"GOCSPX-x"}"#,
-            r#"{"web":{"client_id":"abc.apps.googleusercontent.com","client_secret":"GOCSPX-x"}}"#,
+            r#"{"client_id":"abc.apps.googleusercontent.com","project_id":"wannasingh","client_secret":"GOCSPX-x"}"#, // fake fixture, trufflehog:ignore
+            r#"{"web":{"client_id":"abc.apps.googleusercontent.com","client_secret":"GOCSPX-x"}}"#, // fake fixture, trufflehog:ignore
         ] {
             let mut vars = base.to_vec();
             vars.push(("web", json));
