@@ -176,6 +176,23 @@ impl AuthService {
         self.tokens.verify(token)
     }
 
+    /// A verified session with the role as it is *now* in the database, so a promotion or
+    /// demotion takes effect on the next request instead of when the cookie expires.
+    /// `None` when the token is invalid or the account no longer exists.
+    pub async fn live_session(&self, token: &str) -> Result<Option<Session>, AppError> {
+        let Some(mut session) = self.tokens.verify(token) else {
+            return Ok(None);
+        };
+        match self.account(session.user_id).await {
+            Ok(account) => {
+                session.role = account.user.role;
+                Ok(Some(session))
+            }
+            Err(AppError::NotFound | AppError::Unauthenticated) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Change the password, or set the first one on an account made with Google.
     pub async fn change_password(
         &self,
@@ -903,6 +920,41 @@ mod tests {
             .expect("returning");
         assert_eq!(again.account.user.id, ann.id);
         assert_eq!(users.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn live_session_reads_the_current_role_and_drops_deleted_accounts() {
+        let (auth, users) = service();
+        let signed = auth.register(ann()).await.expect("ann");
+        let id = signed.account.user.id;
+        // The token says "user" (as if issued before a promotion)...
+        assert_eq!(
+            auth.session(&signed.token).map(|s| s.role),
+            Some(Role::User)
+        );
+        users.set_role(id, Role::Admin).await.expect("promote");
+        // ...but the live session sees the promotion at once, and a demotion too.
+        let live = auth
+            .live_session(&signed.token)
+            .await
+            .expect("ok")
+            .expect("some");
+        assert_eq!(live.role, Role::Admin);
+        users.set_role(id, Role::User).await.expect("demote");
+        let live = auth
+            .live_session(&signed.token)
+            .await
+            .expect("ok")
+            .expect("some");
+        assert_eq!(live.role, Role::User);
+
+        users.lock().users.remove(&id);
+        assert!(auth
+            .live_session(&signed.token)
+            .await
+            .expect("ok")
+            .is_none());
+        assert!(auth.live_session("garbage").await.expect("ok").is_none());
     }
 
     #[tokio::test]

@@ -27,8 +27,11 @@ impl FromRequestParts<AppState> for SignedIn {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
-        session::token(&jar)
-            .and_then(|token| state.auth.session(token))
+        let token = session::token(&jar).ok_or_else(ApiError::unauthenticated)?;
+        state
+            .auth
+            .live_session(token)
+            .await?
             .map(SignedIn)
             .ok_or_else(ApiError::unauthenticated)
     }
@@ -66,8 +69,12 @@ impl FromRequestParts<AppState> for MaybeSignedIn {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let jar = CookieJar::from_headers(&parts.headers);
+        let Some(token) = session::token(&jar) else {
+            return Ok(MaybeSignedIn(None));
+        };
+        // A database hiccup reads as anonymous here: public pages must still render.
         Ok(MaybeSignedIn(
-            session::token(&jar).and_then(|token| state.auth.session(token)),
+            state.auth.live_session(token).await.ok().flatten(),
         ))
     }
 }
