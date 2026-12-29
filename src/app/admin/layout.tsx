@@ -4,7 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { dbAdmin } from '../lib/admin-client';
 import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
-import { AdminSidebar, AdminMobileSidebar } from "@/components/admin-sidebar";
+import { AdminSidebar, AdminMobileSidebar } from "@/features/admin/admin-sidebar";
 
 export default function AdminLayout({
   children,

@@ -1,11 +1,8 @@
-import AboutMeClient from "@/components/AboutMeClient";
-import { Metadata } from "next";
+import type { Metadata } from "next";
+import AboutPage from "@/features/profile/about-page";
 
-export const metadata: Metadata = {
-  title: "About Me",
-};
+export const metadata: Metadata = { title: "About" };
 
-export default function AboutPage() {
-  return <AboutMeClient />;
+export default function Page() {
+  return <AboutPage />;
 }
-

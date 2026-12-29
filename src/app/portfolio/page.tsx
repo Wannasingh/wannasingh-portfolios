@@ -1,10 +1,8 @@
-import PortfolioClient from "@/components/portfolio-client";
-import { Metadata } from "next";
+import type { Metadata } from "next";
+import WorkPage from "@/features/portfolio/work-page";
 
-export const metadata: Metadata = {
-  title: "Projects",
-};
+export const metadata: Metadata = { title: "Work" };
 
-export default function ProjectPage() {
-  return <PortfolioClient />;
+export default function Page() {
+  return <WorkPage />;
 }

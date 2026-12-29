@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { dbAdmin } from '../lib/admin-client';
 import { Loader2 } from "lucide-react";
-import { AdminStats } from "@/components/admin-stats";
+import { AdminStats } from "@/features/admin/admin-stats";
 
 export default function AdminPage() {
     const [user, setUser] = useState<{ email?: string } | null>(null);

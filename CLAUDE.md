@@ -40,3 +40,23 @@ This guide outlines common development commands, test commands, and coding stand
 * **Asset Loading**: Always wrap dynamic project, profile, and media URLs in `resolveImageUrl` (from `@/app/lib/storage-utils`) to leverage the same-origin asset proxy under `/media-assets/` and avoid CORS issues.
 * **Typing**: Enforce strict TypeScript typing. Avoid using `any`; define explicit interfaces in `api-client.ts` or corresponding TS files.
 * **Component Styling**: Styled using Vanilla CSS inside dynamic Tailwind CSS frameworks.
+
+## Frontend Architecture (atomic design, conventional folder names)
+
+Layers follow atomic design, but folders use the names the Next.js/React community uses. Never create folders named `atoms`, `molecules`, `organisms` or `templates`.
+
+| Layer | Folder | What goes there |
+|---|---|---|
+| Atoms & molecules | `src/components/ui/` | shadcn primitives plus small shared building blocks (`Kbd`, `StatusDot`, `Overline`, `TextLink`, `Badge` variants, `DescriptionList`, `SectionTable`, `Field`, `TagFilter`, `UserAvatar`, loading/error/empty states). No data fetching, no domain types. |
+| Templates | `src/components/layout/` | App shell, site sidebar, `SidebarPanel`, `PageColumn` / `PageHeader` / `PageSkeleton`, theme switcher. |
+| Providers | `src/components/providers/` | React context providers that wrap the app. |
+| Organisms (by domain) | `src/features/<domain>/` | `auth`, `blog`, `portfolio`, `profile`, `contact`, `home`, `terminal`, `admin`. Each holds its page component, its sections, and its data access (`api.ts`, `api.server.ts` for server-only reads). |
+| Pages | `src/app/**/page.tsx` | Routes only: metadata plus rendering one feature page. No UI logic. |
+| Shared logic | `src/hooks/`, `src/lib/` | `useAsync`, `useActiveSection`, `useIsMobile`; `lib/format.ts` (dates, indexes, URLs), `lib/api/*` (Rust API client), `lib/themes.ts`. |
+
+Rules:
+* **No duplicate components.** Before writing markup, check `components/ui` and `components/layout`. If the same piece appears twice, extract it there (or extend a variant, e.g. `Badge`) and use it in both places.
+* Features may import from `components/*`, `hooks`, `lib` and other features' `api.ts`; `components/*` never import from `features/*`.
+* Data for one domain is read in one place (`features/<domain>/api.ts`), never queried inline in a page or another feature.
+* Formatting (dates, years, padding, URL checks) goes through `lib/format.ts`.
+* File names are kebab-case; one exported component per concern.

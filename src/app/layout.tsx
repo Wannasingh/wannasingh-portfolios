@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "@/app/globals.css";
 import { Toaster } from "sonner";
-import { ThemeProvider } from "@/components/theme-provider";
-import ClientLayout from "@/components/client-layout";
+import { ThemeProvider } from "@/components/providers/theme-provider";
+import ClientLayout from "@/components/layout/app-shell";
 
 const inter = Inter({
   subsets: ["latin"],

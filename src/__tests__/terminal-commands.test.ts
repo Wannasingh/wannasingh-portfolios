@@ -1,7 +1,7 @@
 jest.mock("@/app/lib/api-client", () => ({ db: {} }));
 jest.mock("@/lib/api/endpoints", () => ({ blogApi: {} }));
 
-import { complete, cwdFor, findCommand, tokenize, type CommandContext } from "@/components/terminal/commands";
+import { complete, cwdFor, findCommand, tokenize, type CommandContext } from "@/features/terminal/commands";
 
 function ctx(overrides: Partial<CommandContext> = {}): CommandContext {
   return {

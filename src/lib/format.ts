@@ -1,0 +1,58 @@
+// Shared formatting helpers. Every date/URL display in the UI goes through these.
+
+function parse(iso: string | null | undefined): Date | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** "20 December 2026" (optionally with 24h time). Empty string for bad input. */
+export function formatDate(iso: string | null | undefined, withTime = false): string {
+  const date = parse(iso);
+  if (!date) return "";
+  return date.toLocaleString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    ...(withTime ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
+  });
+}
+
+/** "20 Dec 2026" — for table cells. */
+export function formatShortDate(iso: string | null | undefined): string {
+  const date = parse(iso);
+  return date ? date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "";
+}
+
+/** "DEC 2026" — for stamps and compact labels. */
+export function formatMonthYear(iso: string | null | undefined): string {
+  const date = parse(iso);
+  return date ? date.toLocaleDateString("en-GB", { month: "short", year: "numeric" }).toUpperCase() : "";
+}
+
+/** "2026", or an em dash when unknown. */
+export function formatYear(iso: string | null | undefined): string {
+  const date = parse(iso);
+  return date ? String(date.getUTCFullYear()) : "—";
+}
+
+/** Rough reading time at 220 words per minute. */
+export function readingTime(text: string | null | undefined): string {
+  const words = (text ?? "").trim().split(/\s+/).filter(Boolean).length;
+  return words === 0 ? "—" : `${Math.max(1, Math.round(words / 220))} min`;
+}
+
+/** Two-digit index: 1 → "01". */
+export function padIndex(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/** True for an absolute http(s) URL (placeholders such as "#" are not links). */
+export function isExternalUrl(url: string | null | undefined): url is string {
+  return Boolean(url && /^https?:\/\//.test(url));
+}
+
+/** "https://github.com/x" → "github.com/x". */
+export function stripScheme(url: string): string {
+  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+}

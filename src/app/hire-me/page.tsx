@@ -1,10 +1,8 @@
-import HireMeClient from "@/components/hire-me-client";
-import { Metadata } from "next";
+import type { Metadata } from "next";
+import ContactPage from "@/features/contact/contact-page";
 
-export const metadata: Metadata = {
-  title: "Hire Me",
-};
+export const metadata: Metadata = { title: "Contact" };
 
-export default function HireMePage() {
-  return <HireMeClient />;
+export default function Page() {
+  return <ContactPage />;
 }

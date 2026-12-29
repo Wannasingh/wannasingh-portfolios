@@ -15,6 +15,10 @@ const badgeVariants = cva(
         destructive:
           "border-transparent bg-destructive text-destructive-foreground shadow hover:bg-destructive/80",
         outline: "text-foreground",
+        // Site tags: category labels, filters and tech chips.
+        tag: "rounded-sm border-border px-1.5 font-mono text-[10px] font-normal uppercase tracking-wider text-muted-foreground focus:ring-0 focus:ring-offset-0",
+        chip: "rounded-sm border-border px-1.5 font-mono text-[11px] font-normal text-muted-foreground focus:ring-0 focus:ring-offset-0",
+        notice: "rounded-sm border-dashed border-highlight/60 px-2 font-mono text-[10px] font-normal uppercase tracking-wider text-highlight",
       },
     },
     defaultVariants: {
@@ -24,12 +28,12 @@ const badgeVariants = cva(
 )
 
 export interface BadgeProps
-  extends React.HTMLAttributes<HTMLDivElement>,
+  extends React.HTMLAttributes<HTMLSpanElement>,
     VariantProps<typeof badgeVariants> {}
 
 function Badge({ className, variant, ...props }: BadgeProps) {
   return (
-    <div className={cn(badgeVariants({ variant }), className)} {...props} />
+    <span className={cn(badgeVariants({ variant }), className)} {...props} />
   )
 }
 
