@@ -5,7 +5,9 @@ WORKDIR /e2e
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY --chown=pwuser:pwuser . .
-RUN mkdir -p results && chown pwuser:pwuser results
+# Playwright empties outputDir by removing and recreating it, which needs write access to
+# /e2e itself (WORKDIR creates it as root).
+RUN mkdir -p results && chown pwuser:pwuser /e2e results
 USER pwuser
 ENV CI=1
 CMD ["npx", "playwright", "test", "--config", "playwright.config.ts"]
