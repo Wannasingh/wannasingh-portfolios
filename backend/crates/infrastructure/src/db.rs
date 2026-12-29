@@ -102,10 +102,16 @@ fn pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {
     let options = connect_options(url)?;
     Ok(MySqlPoolOptions::new()
         .max_connections(max_connections)
-        .min_connections(0)
+        // One connection stays warm, so a quiet API does not pay a new TLS/auth handshake.
+        .min_connections(1)
         .acquire_timeout(Duration::from_secs(5))
+        // Both far below MariaDB's wait_timeout, so the server never closes a pooled
+        // connection first. That is what makes the per-acquire ping unnecessary: it cost a
+        // full round trip on every stored-procedure call (PF-28). A connection that dies
+        // anyway still fails loudly on its next use.
         .idle_timeout(Duration::from_secs(300))
-        .test_before_acquire(true)
+        .max_lifetime(Duration::from_secs(30 * 60))
+        .test_before_acquire(false)
         .connect_lazy_with(options))
 }
 

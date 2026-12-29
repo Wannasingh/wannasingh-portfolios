@@ -606,15 +606,22 @@ impl BlogService {
 
     pub async fn post(&self, id: PostId, viewer: Option<&Session>) -> Result<PostDetail, AppError> {
         let post = self.visible_post(id, viewer).await?;
-        let (previous, next) = if post.status == PostStatus::Published {
-            self.repo.neighbours(id).await?
-        } else {
-            (None, None)
+        // Neighbours and series parts do not depend on each other: read them together.
+        let neighbours = async {
+            if post.status == PostStatus::Published {
+                self.repo.neighbours(id).await
+            } else {
+                Ok((None, None))
+            }
         };
-        let series_parts = match &post.summary.series {
-            Some(series) => self.repo.series_parts(series.id).await?,
-            None => Vec::new(),
+        let parts = async {
+            match &post.summary.series {
+                Some(series) => self.repo.series_parts(series.id).await,
+                None => Ok(Vec::new()),
+            }
         };
+        let ((previous, next), series_parts) =
+            futures_util::future::try_join(neighbours, parts).await?;
         Ok(PostDetail {
             post,
             previous,
