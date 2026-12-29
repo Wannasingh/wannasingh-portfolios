@@ -1120,6 +1120,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn featured_follows_the_carousel_rank() {
+        let mut post = summary(1, 0);
+        assert!(!post.featured());
+        post.featured_rank = Some(1);
+        assert!(post.featured());
+    }
+
     fn summary(id: PostId, minute: u32) -> PostSummary {
         PostSummary {
             id,
