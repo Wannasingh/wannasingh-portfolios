@@ -1,6 +1,11 @@
 pipeline {
     agent { label "ubuntu" }
 
+    // Same as Learian: Jenkins is on the tailnet, so GitHub webhooks cannot reach it.
+    triggers {
+        pollSCM("H/5 * * * *")
+    }
+
     options {
         timeout(time: 60, unit: 'MINUTES')
         disableConcurrentBuilds()
