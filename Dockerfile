@@ -39,6 +39,14 @@ RUN npm run build
 FROM base AS runner
 WORKDIR /app
 
+# Patch the pinned Alpine base (Trivy: busybox CVEs fixed after the digest was taken) and
+# drop the package managers bundled with the node image: the server only runs
+# `node server.js`, and npm's own dependencies (tar, ...) were most of the image's CVEs.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 ENV NODE_ENV production
 ENV NEXT_TELEMETRY_DISABLED 1
 
