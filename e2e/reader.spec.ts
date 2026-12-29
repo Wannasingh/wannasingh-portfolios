@@ -20,7 +20,7 @@ test("a reader signs up, likes and comments in Markdown; counts come from the da
   await expect(page.getByRole("button", { name: "Remove like post" })).toBeVisible();
 
   // Markdown renders; raw HTML stays text and never runs (guard fails on any dialog).
-  const composer = page.getByLabel("Write a comment…");
+  const composer = page.getByRole("textbox", { name: "Join the conversation…" });
   await composer.fill("**bold words** <script>alert('xss')</script> <img src=x onerror=alert(1)>");
   await page.getByRole("button", { name: /^post$/ }).click();
   await expect(page.locator("strong", { hasText: "bold words" })).toBeVisible();
