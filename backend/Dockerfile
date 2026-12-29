@@ -24,7 +24,10 @@ RUN cargo fmt --check \
  && cargo test --locked -p portfolio-api --test mariadb --no-run
 # Runs against a live advisory database; kept separate so a cache hit never skips it.
 ARG AUDIT_DATE=unset
-RUN echo "advisories as of ${AUDIT_DATE}" && cargo audit --deny unsound --deny yanked
+RUN echo "advisories as of ${AUDIT_DATE}" && cargo audit --deny unsound --deny yanked \
+ && if cargo tree --locked -i libsqlite3-sys --target all -e all 2>/dev/null | grep -q .; then \
+      echo "libsqlite3-sys is now built in: remove RUSTSEC-2026-0459 from backend/.cargo/audit.toml"; exit 1; \
+    fi
 
 # testcontainers suite: Jenkins runs this image with the Docker socket (see Jenkinsfile).
 FROM tester AS integration

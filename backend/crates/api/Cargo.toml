@@ -39,6 +39,6 @@ insta = { version = "1.49.0", features = ["json", "redactions"] }
 rstest = "0.29.1"
 serde_json.workspace = true
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "mysql"] }
-testcontainers = "0.25.0"
+testcontainers = "0.29.2"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tower = { version = "0.5.3", features = ["util"] }
