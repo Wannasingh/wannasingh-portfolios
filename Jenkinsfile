@@ -16,6 +16,7 @@ pipeline {
         // App settings
         REGISTRY         = "${env.REGISTRY ?: 'ap-singapore-1.ocir.io/axwlz6nlaqwo'}"
         IMAGE_NAME       = "${REGISTRY}/wannasingh-portfolio"
+        API_IMAGE_NAME   = "${REGISTRY}/wannasingh-portfolio-api"
         IMAGE_TAG        = "build-${env.BUILD_NUMBER}"
         STAGING_URL      = "https://staging.wannasingh.dev"
         PRODUCTION_URL   = "https://wannasingh.dev"
@@ -58,6 +59,8 @@ pipeline {
                     --cache-from ${IMAGE_NAME}:tester \
                     .
                 """
+                echo "🦀 Rust API: fmt, clippy (warnings are errors), cargo test..."
+                sh "DOCKER_BUILDKIT=1 docker build --target tester --tag ${API_IMAGE_NAME}:tester backend"
                 echo "📥 Extracting Coverage Report..."
                 sh """
                     docker create --name ci-extractor-${env.BUILD_NUMBER} ${IMAGE_NAME}:tester
@@ -100,8 +103,17 @@ pipeline {
                     --cache-from ${IMAGE_NAME}:latest \
                     .
                 """
-                echo "🛡️ Scanning Container with Trivy..."
+                echo "🦀 Building Rust API Image..."
+                sh """
+                    DOCKER_BUILDKIT=1 docker build \
+                    --target runner \
+                    --tag ${API_IMAGE_NAME}:${IMAGE_TAG} \
+                    --tag ${API_IMAGE_NAME}:latest \
+                    backend
+                """
+                echo "🛡️ Scanning Containers with Trivy..."
                 sh "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL ${IMAGE_NAME}:${IMAGE_TAG}"
+                sh "docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy image --severity HIGH,CRITICAL ${API_IMAGE_NAME}:${IMAGE_TAG}"
                 
                 script {
                     // develop pushes too: staging runs on Osaka and pulls the image from the registry.
@@ -111,6 +123,8 @@ pipeline {
                             echo \$DOCKER_CREDS_PSW | docker login ap-singapore-1.ocir.io -u \$DOCKER_CREDS_USR --password-stdin
                             docker push ${IMAGE_NAME}:${IMAGE_TAG}
                             docker push ${IMAGE_NAME}:latest
+                            docker push ${API_IMAGE_NAME}:${IMAGE_TAG}
+                            docker push ${API_IMAGE_NAME}:latest
                             docker logout ap-singapore-1.ocir.io
                         """
                     }
@@ -142,6 +156,7 @@ pipeline {
                           echo "DOCKER_USR='$DOCKER_CREDS_USR'"
                           echo "REGISTRY='$REGISTRY'"
                           echo "PORTFOLIO_IMAGE='$IMAGE_NAME:$IMAGE_TAG'"
+                          echo "API_IMAGE='$API_IMAGE_NAME:$IMAGE_TAG'"
                           echo "INFISICAL_CLIENT_ID='$INFISICAL_CLIENT_ID'"
                           echo "INFISICAL_CLIENT_SECRET='$INFISICAL_CLIENT_SECRET'"
                           echo "INFISICAL_PROJECT_ID='$INFISICAL_PROJECT_ID'"
@@ -155,23 +170,43 @@ INFISICAL_TOKEN=$(infisical login --method universal-auth --client-id "$INFISICA
 unset INFISICAL_CLIENT_SECRET
 
 ENV_PATH="/tmp/.env.portfolio-staging.$$"
+API_ENV_PATH="/tmp/.env.portfolio-staging-api.$$"
 umask 077
-trap 'rm -f "$ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
-infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env staging --token "$INFISICAL_TOKEN" > "$ENV_PATH"
-chmod 600 "$ENV_PATH"
-grep -q '^MARIADB_URL=' "$ENV_PATH" || { echo "MARIADB_URL is missing in Infisical env staging" >&2; exit 1; }
+trap 'rm -f "$ENV_PATH" "$API_ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
+# Next.js: root only. Rust API: root + /Google_Auth + /R2 (the R2 and OAuth keys never reach Next.js).
+infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env staging --path / --token "$INFISICAL_TOKEN" > "$ENV_PATH"
+cp "$ENV_PATH" "$API_ENV_PATH"
+for SECRET_PATH in /Google_Auth /R2; do
+  infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env staging --path "$SECRET_PATH" --token "$INFISICAL_TOKEN" >> "$API_ENV_PATH"
+done
+unset INFISICAL_TOKEN
+chmod 600 "$ENV_PATH" "$API_ENV_PATH"
+for KEY in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL; do
+  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env staging (/)" >&2; exit 1; }
+done
+for KEY in R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env staging (/R2)" >&2; exit 1; }
+done
 
-export PORTFOLIO_IMAGE
+export PORTFOLIO_IMAGE API_IMAGE
 export STAGING_ENV_FILE="$ENV_PATH"
+export STAGING_API_ENV_FILE="$API_ENV_PATH"
 
 echo "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin
 unset DOCKER_PSW
 
-docker compose -p portfolio-staging -f docker-compose.yml pull portfolio
-docker compose -p portfolio-staging -f docker-compose.yml up -d --wait --remove-orphans portfolio
+docker compose -p portfolio-staging -f docker-compose.yml pull api portfolio
+docker compose -p portfolio-staging -f docker-compose.yml up -d --wait --remove-orphans api portfolio
 docker logout "$REGISTRY"
 
-rm -f "$ENV_PATH"
+rm -f "$ENV_PATH" "$API_ENV_PATH"
+if curl -fsS --max-time 10 http://127.0.0.1:3021/api/v1/health > /dev/null; then
+  echo "API health OK through Next.js"
+else
+  echo "API health check failed" >&2
+  docker compose -p portfolio-staging -f docker-compose.yml logs --tail 80 api >&2
+  exit 1
+fi
 echo "✅ Staging (Osaka) deployment complete."
 REMOTE_SSH
                         ) | ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$STAGING_IP" bash -s
@@ -240,6 +275,7 @@ REMOTE_SSH
                           echo "DOCKER_USR='$DOCKER_CREDS_USR'"
                           echo "REGISTRY='$REGISTRY'"
                           echo "PORTFOLIO_IMAGE='$IMAGE_NAME:$IMAGE_TAG'"
+                          echo "API_IMAGE='$API_IMAGE_NAME:$IMAGE_TAG'"
                           echo "INFISICAL_CLIENT_ID='$INFISICAL_CLIENT_ID'"
                           echo "INFISICAL_CLIENT_SECRET='$INFISICAL_CLIENT_SECRET'"
                           echo "INFISICAL_PROJECT_ID='$INFISICAL_PROJECT_ID'"
@@ -253,23 +289,43 @@ INFISICAL_TOKEN=$(infisical login --method universal-auth --client-id "$INFISICA
 unset INFISICAL_CLIENT_SECRET
 
 ENV_PATH="/tmp/.env.portfolio-prod.$$"
+API_ENV_PATH="/tmp/.env.portfolio-prod-api.$$"
 umask 077
-trap 'rm -f "$ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
-infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env prod --token "$INFISICAL_TOKEN" > "$ENV_PATH"
-chmod 600 "$ENV_PATH"
-grep -q '^MARIADB_URL=' "$ENV_PATH" || { echo "MARIADB_URL is missing in Infisical env prod" >&2; exit 1; }
+trap 'rm -f "$ENV_PATH" "$API_ENV_PATH"; docker logout "$REGISTRY" >/dev/null 2>&1 || true' EXIT
+# Next.js: root only. Rust API: root + /Google_Auth + /R2 (the R2 and OAuth keys never reach Next.js).
+infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env prod --path / --token "$INFISICAL_TOKEN" > "$ENV_PATH"
+cp "$ENV_PATH" "$API_ENV_PATH"
+for SECRET_PATH in /Google_Auth /R2; do
+  infisical export --silent --domain "${INFISICAL_DOMAIN}/api" --projectId "$INFISICAL_PROJECT_ID" --env prod --path "$SECRET_PATH" --token "$INFISICAL_TOKEN" >> "$API_ENV_PATH"
+done
+unset INFISICAL_TOKEN
+chmod 600 "$ENV_PATH" "$API_ENV_PATH"
+for KEY in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL; do
+  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env prod (/)" >&2; exit 1; }
+done
+for KEY in R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+  grep -q "^$KEY=" "$API_ENV_PATH" || { echo "$KEY is missing in Infisical env prod (/R2)" >&2; exit 1; }
+done
 
-export PORTFOLIO_IMAGE
+export PORTFOLIO_IMAGE API_IMAGE
 export PRODUCTION_ENV_FILE="$ENV_PATH"
+export PRODUCTION_API_ENV_FILE="$API_ENV_PATH"
 
 echo "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin
 unset DOCKER_PSW
 
-docker compose -p portfolio-prod -f docker-compose.yml pull portfolio
-docker compose -p portfolio-prod -f docker-compose.yml up -d --wait --remove-orphans portfolio
+docker compose -p portfolio-prod -f docker-compose.yml pull api portfolio
+docker compose -p portfolio-prod -f docker-compose.yml up -d --wait --remove-orphans api portfolio
 docker logout "$REGISTRY"
 
-rm -f "$ENV_PATH"
+rm -f "$ENV_PATH" "$API_ENV_PATH"
+if curl -fsS --max-time 10 http://127.0.0.1:3020/api/v1/health > /dev/null; then
+  echo "API health OK through Next.js"
+else
+  echo "API health check failed" >&2
+  docker compose -p portfolio-prod -f docker-compose.yml logs --tail 80 api >&2
+  exit 1
+fi
 echo "✅ Production (Singapore) deployment complete."
 REMOTE_SSH
                         ) | ssh -o IdentitiesOnly=yes -i "$DEPLOY_KEY" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$WORKSPACE/scripts/ci/known_hosts" ubuntu@"$PRODUCTION_IP" bash -s
@@ -277,6 +333,7 @@ REMOTE_SSH
                 }
                 echo "✅ Smoke Test..."
                 sh "curl -s -f ${PRODUCTION_URL} > /dev/null"
+                sh "curl -s -f ${PRODUCTION_URL}/api/v1/health > /dev/null"
             }
         }
     }

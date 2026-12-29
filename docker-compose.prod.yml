@@ -1,13 +1,46 @@
 # Portfolio production on Singapore (100.103.57.87), same layout as learian-production.
 # Configuration comes only from Infisical project Wannsingh-Portfolio, env "prod":
-# the Jenkins deploy runs `infisical export` into a 0600 file under /tmp and removes it afterwards.
+# the Jenkins deploy runs `infisical export` into 0600 files under /tmp and removes them afterwards.
+#   PRODUCTION_ENV_FILE     <- path /                          (Next.js)
+#   PRODUCTION_API_ENV_FILE <- paths /, /Google_Auth and /R2   (Rust API only)
 # Database: Galera sg_osaka through the host socket (the firewall rejects container TCP to 3306):
 #   MARIADB_URL=mariadb://portfolio_app:<hex>@localhost/wannasingh_portfolio?socket=/run/mysqld/mysqld.sock
 services:
+  api:
+    image: ${API_IMAGE:?set by the Jenkins deploy}
+    container_name: wannasingh-portfolio-api-production
+    restart: unless-stopped
+    # No host port: only the portfolio container reaches it (Learian's API owns host :8080).
+    expose:
+      - "8080"
+    env_file:
+      - ${PRODUCTION_API_ENV_FILE:?set by the Jenkins deploy from infisical export}
+    environment:
+      - API_BIND_ADDR=0.0.0.0:8080
+      - LOG_FORMAT=json
+      - COOKIE_SECURE=true
+    volumes:
+      - /run/mysqld:/run/mysqld
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+
   portfolio:
     image: ${PORTFOLIO_IMAGE:?set by the Jenkins deploy}
     container_name: wannasingh-portfolio-production
     restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
     # Loopback only: host nginx proxies wannasingh.dev to it.
     ports:
       - "127.0.0.1:3020:3000"
@@ -18,6 +51,8 @@ services:
       - APP_ENV=production
     volumes:
       - /run/mysqld:/run/mysqld
+    security_opt:
+      - no-new-privileges:true
     logging:
       driver: "json-file"
       options:

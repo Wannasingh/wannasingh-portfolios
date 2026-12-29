@@ -27,6 +27,10 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED 1
 ENV JWT_SECRET="dummy_secret_for_build"
+# PF-26: rewrites (/api/v1, /media) are fixed at build time; "api" is the Rust API
+# service in the same compose project, reachable only inside that network.
+ARG BACKEND_URL=http://api:8080
+ENV BACKEND_URL=$BACKEND_URL
 RUN npm ci
 RUN npm run build
 
