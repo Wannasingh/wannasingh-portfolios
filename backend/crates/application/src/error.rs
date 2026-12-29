@@ -65,6 +65,9 @@ pub enum AppError {
     NotFound,
     #[error("sign-in with provider failed: {0:?}")]
     OAuth(OAuthFailure),
+    /// A feature whose backing service is not configured here (e.g. no media bucket).
+    #[error("unavailable: {0}")]
+    Unavailable(&'static str),
     #[error(transparent)]
     Infra(#[from] InfraError),
 }

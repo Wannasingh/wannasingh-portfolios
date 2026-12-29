@@ -22,6 +22,7 @@ import type {
   PublicProfile,
   RegisterRequest,
   UpdateProfileRequest,
+  UploadFolder,
   UploadResult,
   UpsertPostRequest,
 } from "./types";
@@ -115,7 +116,7 @@ export const adminBlogApi = {
     }),
   deleteCategory: (id: number) =>
     api<void>(`/admin/blog/categories/${id}`, { method: "DELETE" }),
-  upload: (file: File, folder: "blog" | "avatars" | "projects") => {
+  upload: (file: File, folder: UploadFolder) => {
     const form = new FormData();
     form.append("file", file);
     form.append("folder", folder);

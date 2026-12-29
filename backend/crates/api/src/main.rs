@@ -8,10 +8,11 @@ use portfolio_api::session::CookieSettings;
 use portfolio_api::{router, AppState};
 use portfolio_application::auth::AuthService;
 use portfolio_application::blog::BlogService;
+use portfolio_application::media::{MediaService, MediaStorage};
 use portfolio_application::ports::SystemClock;
 use portfolio_infrastructure::{
     Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbBlogRepository,
-    MariaDbUserRepository,
+    MariaDbUserRepository, R2Storage,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -46,8 +47,26 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         auth = auth.with_google(Arc::new(GoogleOAuth::new(google)?));
         tracing::info!("sign-in with Google enabled");
     }
+    let storage: Option<Arc<dyn MediaStorage>> = match &config.r2 {
+        Some(r2) => {
+            let storage = R2Storage::new(r2)?;
+            match storage.probe().await {
+                Ok(()) => tracing::info!(bucket = storage.bucket_name(), "media bucket reachable"),
+                // Still start: uploads and reads fail with a logged error until it is fixed.
+                Err(e) => {
+                    tracing::error!(bucket = storage.bucket_name(), error = %e, "media bucket check failed")
+                }
+            }
+            Some(Arc::new(storage))
+        }
+        None => {
+            tracing::warn!("R2 is not configured: image uploads are disabled");
+            None
+        }
+    };
     let state = AppState {
         auth,
+        media: MediaService::new(storage, Arc::new(SystemClock)),
         blog: BlogService::new(Arc::new(MariaDbBlogRepository::new(db.clone()))),
         health: Arc::new(db.clone()),
         cookies: CookieSettings::new(config.cookie_secure, &config.jwt_secret),

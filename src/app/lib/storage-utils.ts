@@ -156,6 +156,9 @@ export function isSupabaseStorageUrl(url: string): boolean {
  */
 export function resolveImageUrl(url: string | undefined | null, folder: string = 'projects'): string {
   if (!url) return '';
+
+  // Uploads from the Rust API (private R2 bucket, streamed through /media/).
+  if (url.startsWith('/media/')) return url;
   
   // Convert media.wannasingh.dev URLs to same-origin /media-assets proxy paths
   if (url.includes('media.wannasingh.dev/')) {

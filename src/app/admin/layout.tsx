@@ -15,9 +15,12 @@ export default function AdminLayout({
   const router = useRouter();
   const pathname = usePathname();
 
+  // PF-15: the blog editor runs on the Rust API session and the site's own shell.
+  const isBlogEditor = pathname?.startsWith("/admin/blog") ?? false;
+
   useEffect(() => {
-    checkUser();
-  }, [pathname]);
+    if (!isBlogEditor) checkUser();
+  }, [pathname, isBlogEditor]);
 
   async function checkUser() {
     const { data: { user } } = await dbAdmin.auth.getUser();
@@ -35,6 +38,8 @@ export default function AdminLayout({
 
   // Identify if we are on the login page
   const isLoginPage = pathname === "/admin/login";
+
+  if (isBlogEditor) return <>{children}</>;
 
   if (isLoginPage) {
       return (

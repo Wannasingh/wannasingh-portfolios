@@ -60,6 +60,7 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
   const [commentCount, setCommentCount] = useState(post.comment_count);
   const onCountChange = useCallback((n: number) => setCommentCount(n), []);
   const color = categoryColor(post.category?.id);
+  const { hasRole } = useAuth();
 
   return (
     <>
@@ -83,6 +84,14 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
             <span>{readingTime(post.content)} read</span>
             {post.status === "draft" && (
               <Badge variant="notice">draft · only admins see this</Badge>
+            )}
+            {hasRole("admin") && (
+              <Link
+                href={`/admin/blog/${post.id}`}
+                className="normal-case tracking-normal hover:text-foreground"
+              >
+                edit ↗
+              </Link>
             )}
           </p>
           <h1 className="text-[24px] font-normal leading-[1.3] tracking-[-0.01em] text-foreground sm:text-[30px]">

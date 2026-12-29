@@ -21,7 +21,7 @@ serde.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 
-axum = { version = "0.8", features = ["macros"] }
+axum = { version = "0.8", features = ["macros", "multipart"] }
 axum-extra = { version = "0.10", features = ["cookie", "cookie-signed"] }
 sha2 = "0.10"
 time = "0.3"

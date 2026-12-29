@@ -96,6 +96,9 @@ impl From<AppError> for ApiError {
                 failure.code(),
                 "Sign-in with Google did not work",
             ),
+            AppError::Unavailable(message) => {
+                Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
+            }
             AppError::Infra(e) => {
                 // Full detail goes to the log; the client gets a generic message.
                 tracing::error!(error = %e, "request failed");

@@ -2,13 +2,16 @@ mod auth;
 mod blog;
 mod google;
 mod health;
+mod media;
 mod profile;
 
 use std::time::Duration;
 
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, StatusCode};
 use axum::routing::{get, post, put};
 use axum::Router;
+use portfolio_domain::media::MAX_UPLOAD_BYTES;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::timeout::TimeoutLayer;
@@ -66,13 +69,24 @@ pub fn router(state: AppState) -> Router {
             "/admin/blog/categories/{id}",
             put(blog::rename_category).delete(blog::delete_category),
         )
+        .route("/media/{*key}", get(media::serve))
+        .layer(RequestBodyLimitLayer::new(1024 * 1024));
+
+    // Uploads are the only bodies allowed past 1 MB (image limit plus multipart framing).
+    let upload_limit = MAX_UPLOAD_BYTES + 64 * 1024;
+    let uploads = Router::new()
+        .route("/admin/uploads", post(media::upload))
+        .layer(DefaultBodyLimit::max(upload_limit))
+        .layer(RequestBodyLimitLayer::new(upload_limit));
+
+    let api = api
+        .merge(uploads)
         .fallback(|| async { ApiError::not_found() });
 
     Router::new()
         .nest("/api/v1", api)
         .fallback(|| async { ApiError::not_found() })
         .with_state(state)
-        .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, Duration::from_secs(15)))
         .layer(PropagateRequestIdLayer::new(REQUEST_ID))
         .layer(TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {

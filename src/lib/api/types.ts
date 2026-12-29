@@ -185,8 +185,14 @@ export interface Count {
   count: number;
 }
 
+export type UploadFolder = "blog" | "projects" | "avatars";
+
 export interface UploadResult {
+  /** Site path to store, e.g. `/media/blog/2026/12/<id>.webp`. */
   url: string;
+  key: string;
+  content_type: string;
+  size: number;
 }
 
 /** Error body for every non-2xx response. */

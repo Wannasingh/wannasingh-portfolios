@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod blog;
+pub mod media;
 pub mod user;
 pub mod validation;
 

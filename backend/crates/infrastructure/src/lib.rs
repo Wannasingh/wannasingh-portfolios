@@ -7,6 +7,7 @@ pub mod config;
 pub mod db;
 pub mod google;
 pub mod password;
+pub mod r2;
 pub mod token;
 pub mod user_repository;
 
@@ -15,5 +16,6 @@ pub use config::{Config, ConfigError};
 pub use db::Database;
 pub use google::{GoogleConfig, GoogleOAuth};
 pub use password::Argon2Hasher;
+pub use r2::{R2Config, R2Storage};
 pub use token::JwtTokens;
 pub use user_repository::MariaDbUserRepository;

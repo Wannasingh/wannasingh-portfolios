@@ -5,6 +5,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use crate::google::GoogleConfig;
+use crate::r2::R2Config;
 
 /// Path of the Google redirect URI under `PUBLIC_BASE_URL`.
 pub const GOOGLE_CALLBACK_PATH: &str = "/api/v1/auth/google/callback";
@@ -33,6 +34,8 @@ pub struct Config {
     pub public_base_url: String,
     /// "Continue with Google"; `None` when GOOGLE_CLIENT_ID/SECRET are not set.
     pub google: Option<GoogleConfig>,
+    /// Media bucket; `None` (uploads disabled) when R2_ACCESS_KEY_ID/SECRET are not set.
+    pub r2: Option<R2Config>,
 }
 
 impl std::fmt::Debug for Config {
@@ -47,6 +50,7 @@ impl std::fmt::Debug for Config {
             .field("db_max_connections", &self.db_max_connections)
             .field("public_base_url", &self.public_base_url)
             .field("google", &self.google)
+            .field("r2", &self.r2)
             .finish()
     }
 }
@@ -123,9 +127,42 @@ impl Config {
             redirect_uri: format!("{public_base_url}{GOOGLE_CALLBACK_PATH}"),
         });
 
+        let r2 = match (read("R2_ACCESS_KEY_ID"), read("R2_SECRET_ACCESS_KEY")) {
+            (None, None) => None,
+            (Some(_), None) => return Err(ConfigError::Missing("R2_SECRET_ACCESS_KEY")),
+            (None, Some(_)) => return Err(ConfigError::Missing("R2_ACCESS_KEY_ID")),
+            (Some(access_key_id), Some(secret_access_key)) => {
+                let account_id = required("R2_ACCOUNT_ID")?;
+                if account_id.len() != 32 || !account_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(ConfigError::Invalid {
+                        name: "R2_ACCOUNT_ID",
+                        reason: "must be the 32-character Cloudflare account id".into(),
+                    });
+                }
+                let bucket = required("R2_BUCKET")?;
+                let valid_name = (3..=63).contains(&bucket.len())
+                    && bucket
+                        .bytes()
+                        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'));
+                if !valid_name {
+                    return Err(ConfigError::Invalid {
+                        name: "R2_BUCKET",
+                        reason: "must be a bucket name (a-z, 0-9, -)".into(),
+                    });
+                }
+                Some(R2Config {
+                    account_id,
+                    access_key_id,
+                    secret_access_key,
+                    bucket,
+                })
+            }
+        };
+
         Ok(Self {
             public_base_url,
             google,
+            r2,
             database_url: required("MARIADB_URL")?,
             replica_url: read("MARIADB_REPLICA_URL"),
             jwt_secret,
@@ -223,6 +260,50 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn r2_is_optional_but_complete_when_set() {
+        let base = [
+            ("MARIADB_URL", "mariadb://u:p@h/db"),
+            ("JWT_SECRET", SECRET),
+        ];
+        let with = |extra: &[(&'static str, &'static str)]| {
+            let mut all = base.to_vec();
+            all.extend_from_slice(extra);
+            Config::from_lookup(lookup(&all))
+        };
+        let account = ("R2_ACCOUNT_ID", "06e65453c3099ed8958274a7dab05042");
+        let keys = [
+            ("R2_ACCESS_KEY_ID", "id"),
+            ("R2_SECRET_ACCESS_KEY", "s3cret"),
+        ];
+
+        assert!(with(&[account, ("R2_BUCKET", "wannasingh-dev")])
+            .expect("ok")
+            .r2
+            .is_none());
+        assert!(matches!(
+            with(&[keys[0]]),
+            Err(ConfigError::Missing("R2_SECRET_ACCESS_KEY"))
+        ));
+        assert!(matches!(
+            with(&keys),
+            Err(ConfigError::Missing("R2_ACCOUNT_ID"))
+        ));
+        assert!(matches!(
+            with(&[keys[0], keys[1], account, ("R2_BUCKET", "Bad_Name")]),
+            Err(ConfigError::Invalid {
+                name: "R2_BUCKET",
+                ..
+            })
+        ));
+        let cfg = with(&[keys[0], keys[1], account, ("R2_BUCKET", "wannasingh-dev")]).expect("ok");
+        assert_eq!(
+            cfg.r2.as_ref().map(|r| r.bucket.as_str()),
+            Some("wannasingh-dev")
+        );
+        assert!(!format!("{cfg:?}").contains("s3cret"));
     }
 
     #[test]

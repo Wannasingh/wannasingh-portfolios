@@ -47,16 +47,27 @@ const nextConfig: NextConfig = {
       { source: "/portfolio", destination: "/#work", permanent: false },
       { source: "/about", destination: "/#about", permanent: false },
       { source: "/hire-me", destination: "/#contact", permanent: false },
-      { source: "/account/password", destination: "/account#password", permanent: false },
+      {
+        source: "/account/password",
+        destination: "/account#password",
+        permanent: false,
+      },
     ];
   },
   async rewrites() {
     // PF-18: the Rust backend serves /api/v1 (BACKEND_URL comes from Infisical; dev default below).
-    const backend = (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
+    const backend = (
+      process.env.BACKEND_URL || "http://127.0.0.1:8080"
+    ).replace(/\/+$/, "");
     return [
       {
         source: "/api/v1/:path*",
         destination: `${backend}/api/v1/:path*`,
+      },
+      {
+        // PF-15: uploads live in a private R2 bucket per environment; the API streams them.
+        source: "/media/:path*",
+        destination: `${backend}/api/v1/media/:path*`,
       },
       {
         source: "/media-assets/:path*",
