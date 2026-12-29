@@ -17,6 +17,12 @@ This guide outlines common development commands, test commands, and coding stand
 * **Generate Test Coverage**: `npm run test:coverage`
 * **Test Local Storage Bucket Connection**: `npm run test:bucket` (Validates Cloudflare R2 bucket credentials)
 
+## Jira Workflow (PF)
+
+* **System of record**: Jira project `PF` on `https://sarankhtn.atlassian.net` (Workstreams PF-1 platform, PF-2 Redis/RabbitMQ, PF-3 blog merge, PF-4 Jira integration).
+* **No PF key, no implementation**: before changing code, find the PF issue for the work or create one under the right Workstream. Every branch name and commit message references it (e.g. `feature/PF-12-oracle-blog-data`, `feat: ... (PF-12)`).
+* Jenkins comments the build result, image tag and deploy target on every PF issue referenced by the build's commits (`scripts/ci/report_build_to_jira.py`).
+
 ## Coding Standards & Rules
 
 * **Configuration (Infisical only)**:

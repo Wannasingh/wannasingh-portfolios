@@ -32,6 +32,8 @@ pipeline {
         INFISICAL_STAGING_CREDS_ID = "portfolio-infisical-staging"
         INFISICAL_PROD_CREDS_ID    = "portfolio-infisical-prod"
 
+        JIRA_CREDS_ID    = "jira-api-creds"
+
         // Credentials IDs
         DOCKER_CREDS     = credentials("docker-registry-creds")
     }
@@ -126,6 +128,7 @@ pipeline {
             }
             steps {
                 echo "🚀 Deploying to Staging (Osaka) via Infisical SSOT..."
+                script { env.CI_DEPLOYED_TO = 'staging (Osaka)' }
                 withCredentials([
                     sshUserPrivateKey(credentialsId: "${STAGING_SSH_CRED_ID}", keyFileVariable: 'DEPLOY_KEY'),
                     usernamePassword(credentialsId: "${INFISICAL_STAGING_CREDS_ID}", usernameVariable: 'INFISICAL_CLIENT_ID', passwordVariable: 'INFISICAL_CLIENT_SECRET')
@@ -223,6 +226,7 @@ REMOTE_SSH
             }
             steps {
                 echo "🚀 Deploying to Production (Singapore) via Infisical SSOT..."
+                script { env.CI_DEPLOYED_TO = 'staging (Osaka), production (Singapore)' }
                 withCredentials([
                     sshUserPrivateKey(credentialsId: "${PRODUCTION_SSH_CRED_ID}", keyFileVariable: 'DEPLOY_KEY'),
                     usernamePassword(credentialsId: "${INFISICAL_PROD_CREDS_ID}", usernameVariable: 'INFISICAL_CLIENT_ID', passwordVariable: 'INFISICAL_CLIENT_SECRET')
@@ -279,6 +283,17 @@ REMOTE_SSH
 
     post {
         always {
+            script {
+                // PF-16: report to every PF-<n> issue referenced by this build; never fails the build.
+                try {
+                    withCredentials([usernamePassword(credentialsId: env.JIRA_CREDS_ID, usernameVariable: 'JIRA_USER', passwordVariable: 'JIRA_TOKEN')]) {
+                        env.CI_BUILD_RESULT = currentBuild.currentResult ?: 'SUCCESS'
+                        sh 'python3 scripts/ci/report_build_to_jira.py || true'
+                    }
+                } catch (Exception e) {
+                    echo "⚠️ Jira reporting skipped: ${e.getMessage()}"
+                }
+            }
             echo "🧹 Cleaning up workspace..."
             cleanWs()
             sh "docker image prune -f || true"
