@@ -5,6 +5,7 @@
 
 import { useState } from "react";
 import Markdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { resolveImageUrl } from "@/app/lib/storage-utils";
 import { TextLink } from "@/components/ui/text-link";
@@ -98,6 +99,43 @@ const components: Components = {
         {children}
       </code>
     ),
+  // GFM (remark-gfm): tables scroll sideways on phones instead of widening the page.
+  table: ({ children }) => (
+    <div className="my-6 overflow-x-auto rounded-sm border border-border">
+      <table className="w-full border-collapse text-left text-[13px]">
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-muted/40">{children}</thead>,
+  th: ({ children, style }) => (
+    <th
+      style={style}
+      className="whitespace-nowrap border-b border-border px-3 py-2 font-mono text-[11px] font-normal uppercase tracking-wider text-muted-foreground"
+    >
+      {children}
+    </th>
+  ),
+  td: ({ children, style }) => (
+    <td
+      style={style}
+      className="border-b border-dashed border-border/60 px-3 py-2 align-top"
+    >
+      {children}
+    </td>
+  ),
+  del: ({ children }) => (
+    <del className="text-muted-foreground">{children}</del>
+  ),
+  input: ({ checked }) => (
+    <input
+      type="checkbox"
+      checked={checked ?? false}
+      readOnly
+      disabled
+      className="mr-2 h-3.5 w-3.5 translate-y-0.5 accent-foreground"
+    />
+  ),
   img: ({ src, alt }) =>
     typeof src === "string" ? (
       // eslint-disable-next-line @next/next/no-img-element -- post images come from any allowed host
@@ -113,7 +151,9 @@ const components: Components = {
 export function PostMarkdown({ content }: Readonly<{ content: string }>) {
   return (
     <div className="text-[14px] text-foreground/85">
-      <Markdown components={components}>{content}</Markdown>
+      <Markdown remarkPlugins={[remarkGfm]} components={components}>
+        {content}
+      </Markdown>
     </div>
   );
 }
