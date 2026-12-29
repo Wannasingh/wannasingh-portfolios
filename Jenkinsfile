@@ -273,12 +273,16 @@ pipeline {
                             exit $rc
                         '''
                     }
+                    // Jenkins runs post blocks as always → failure → cleanup, so the stack is
+                    // torn down in cleanup: failure can still read the containers' logs.
                     post {
-                        failure { sh 'bash scripts/ci/ci-stack.sh logs "$CI_ID" || true' }
                         always {
-                            sh 'bash scripts/ci/ci-stack.sh down "$CI_ID"; docker image rm -f "$CI_ID-e2e" >/dev/null 2>&1 || true; rm -rf .ci'
                             junit allowEmptyResults: true, testResults: 'e2e-results/junit.xml'
                             archiveArtifacts allowEmptyArchive: true, artifacts: 'e2e-results/**, zap-report.html'
+                        }
+                        failure { sh 'bash scripts/ci/ci-stack.sh logs "$CI_ID" || true' }
+                        cleanup {
+                            sh 'bash scripts/ci/ci-stack.sh down "$CI_ID"; docker image rm -f "$CI_ID-e2e" >/dev/null 2>&1 || true; rm -rf .ci'
                         }
                     }
                 }
