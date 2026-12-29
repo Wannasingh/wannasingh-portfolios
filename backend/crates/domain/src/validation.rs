@@ -28,6 +28,13 @@ impl FieldErrors {
         self.0.iter().map(|(k, v)| (*k, v.as_str()))
     }
 
+    /// Adds every error of `other` (fields already set keep their first message).
+    pub fn merge(&mut self, other: FieldErrors) {
+        for (field, message) in other.0 {
+            self.add(field, message);
+        }
+    }
+
     /// Collects the error of one field result into `self`, returning the value when valid.
     pub fn collect<T>(&mut self, field: &'static str, result: Result<T, String>) -> Option<T> {
         match result {

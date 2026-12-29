@@ -9,6 +9,8 @@ import type { Comment } from "@/lib/api/types";
 import { formatDate, formatRelative } from "@/lib/format";
 import { CommentComposer } from "@/features/blog/comment-composer";
 import { LikeButton } from "@/features/blog/like-button";
+import { CommentMarkdown } from "@/features/blog/post-markdown";
+import { ReportMenu } from "@/features/blog/report-menu";
 import { cn } from "@/lib/utils";
 
 type Mode = "view" | "edit" | "confirm-delete";
@@ -115,9 +117,9 @@ export function CommentItem({
             />
           </div>
         ) : (
-          <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-relaxed text-foreground/85">
-            {comment.text}
-          </p>
+          <div className="mt-1">
+            <CommentMarkdown text={comment.text} />
+          </div>
         )}
 
         {mode !== "edit" && (
@@ -136,6 +138,13 @@ export function CommentItem({
               <button type="button" onClick={onReply} className={action}>
                 reply
               </button>
+            )}
+            {!comment.can_edit && (
+              <ReportMenu
+                label="report comment"
+                className={action}
+                onReport={(body) => blogApi.reportComment(comment.id, body)}
+              />
             )}
             {comment.can_edit && (
               <button

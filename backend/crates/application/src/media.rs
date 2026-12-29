@@ -10,7 +10,9 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::Datelike;
 use futures_core::Stream;
-use portfolio_domain::media::{validate_upload, ImageKind, MediaFolder, MediaKey};
+use portfolio_domain::media::{
+    parse_byte_range, validate_upload, MediaFolder, MediaKey, MediaKind,
+};
 use portfolio_domain::Role;
 
 use crate::error::{AppError, InfraError};
@@ -22,16 +24,24 @@ pub const MEDIA_PATH_PREFIX: &str = "/media/";
 pub type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, std::io::Error>> + Send>>;
 
 pub struct StoredObject {
+    /// Bytes in `body` (the range's length for a partial read).
     pub length: Option<u64>,
     pub etag: Option<String>,
+    /// `Content-Range` (e.g. `bytes 0-1023/4096`) when only part of the object was read.
+    pub content_range: Option<String>,
     pub body: ByteStream,
 }
 
 #[async_trait]
 pub trait MediaStorage: Send + Sync {
-    async fn put(&self, key: &MediaKey, kind: ImageKind, bytes: Bytes) -> Result<(), InfraError>;
-    /// `None` when the object does not exist.
-    async fn get(&self, key: &MediaKey) -> Result<Option<StoredObject>, InfraError>;
+    async fn put(&self, key: &MediaKey, kind: MediaKind, bytes: Bytes) -> Result<(), InfraError>;
+    /// `None` when the object does not exist. `range` is a canonical `bytes=a-b` (from
+    /// `parse_byte_range`); a range the object cannot satisfy reads the whole object.
+    async fn get(
+        &self,
+        key: &MediaKey,
+        range: Option<&str>,
+    ) -> Result<Option<StoredObject>, InfraError>;
     async fn delete(&self, key: &MediaKey) -> Result<(), InfraError>;
 }
 
@@ -80,7 +90,7 @@ impl MediaService {
             return Err(AppError::Forbidden);
         }
         let folder = MediaFolder::parse(folder).map_err(AppError::Validation)?;
-        let kind = validate_upload(&bytes).map_err(AppError::Validation)?;
+        let kind = validate_upload(&bytes, folder).map_err(AppError::Validation)?;
         let storage = self.storage()?;
 
         let now = self.clock.now();
@@ -98,9 +108,15 @@ impl MediaService {
     }
 
     /// Unknown or malformed keys are simply not found.
-    pub async fn open(&self, raw_key: &str) -> Result<MediaObject, AppError> {
+    /// `range` is the raw `Range` header; anything but one byte range reads the whole file.
+    pub async fn open(&self, raw_key: &str, range: Option<&str>) -> Result<MediaObject, AppError> {
         let (key, kind) = MediaKey::parse(raw_key).ok_or(AppError::NotFound)?;
-        let object = self.storage()?.get(&key).await?.ok_or(AppError::NotFound)?;
+        let range = range.and_then(parse_byte_range);
+        let object = self
+            .storage()?
+            .get(&key, range.as_deref())
+            .await?
+            .ok_or(AppError::NotFound)?;
         Ok(MediaObject {
             content_type: kind.content_type(),
             object,
@@ -130,14 +146,18 @@ mod tests {
 
     #[async_trait]
     impl MediaStorage for MemoryStorage {
-        async fn put(&self, key: &MediaKey, _: ImageKind, bytes: Bytes) -> Result<(), InfraError> {
+        async fn put(&self, key: &MediaKey, _: MediaKind, bytes: Bytes) -> Result<(), InfraError> {
             self.0
                 .lock()
                 .expect("lock")
                 .push((key.as_str().to_owned(), bytes));
             Ok(())
         }
-        async fn get(&self, key: &MediaKey) -> Result<Option<StoredObject>, InfraError> {
+        async fn get(
+            &self,
+            key: &MediaKey,
+            _: Option<&str>,
+        ) -> Result<Option<StoredObject>, InfraError> {
             let found = self
                 .0
                 .lock()
@@ -148,6 +168,7 @@ mod tests {
             Ok(found.map(|b| StoredObject {
                 length: Some(b.len() as u64),
                 etag: None,
+                content_range: None,
                 body: Box::pin(futures_util_once(b)),
             }))
         }
@@ -197,7 +218,7 @@ mod tests {
         assert!(up.url.starts_with("/media/blog/2026/12/") && up.url.ends_with(".png"));
         assert_eq!(up.content_type, "image/png");
 
-        let read = media.open(up.key.as_str()).await.expect("found");
+        let read = media.open(up.key.as_str(), None).await.expect("found");
         assert_eq!(
             (read.content_type, read.object.length),
             ("image/png", Some(PNG.len() as u64))
@@ -228,7 +249,7 @@ mod tests {
             Err(AppError::Validation(_))
         ));
         assert!(matches!(
-            media.open("../../etc/passwd").await,
+            media.open("../../etc/passwd", None).await,
             Err(AppError::NotFound)
         ));
     }

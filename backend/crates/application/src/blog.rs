@@ -7,9 +7,11 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use portfolio_domain::blog::{
     is_valid_slug, parse_category_name, parse_comment_text, post_slug, CategoryId, CommentId,
-    FeedCursor, FeedRequest, PostDraft, PostId, PostInput, PostStatus, ShareChannel,
+    FeedCursor, FeedRequest, PartLabel, PostDraft, PostId, PostInput, PostStatus, SeriesDraft,
+    SeriesId, ShareChannel,
 };
 use portfolio_domain::media::{media_keys_in, MediaKey};
+use portfolio_domain::post_media::{MediaItemKind, PostMedia};
 use portfolio_domain::{FieldErrors, Role, UserId};
 
 use crate::error::{AppError, InfraError};
@@ -30,6 +32,9 @@ pub struct AuthorRef {
 pub struct Category {
     pub id: CategoryId,
     pub name: String,
+    /// Set for a sub-category (one level deep).
+    pub parent_id: Option<CategoryId>,
+    /// A top-level category counts its sub-categories' posts too.
     pub post_count: u64,
 }
 
@@ -37,6 +42,42 @@ pub struct Category {
 pub struct CategoryRef {
     pub id: CategoryId,
     pub name: String,
+    /// The top-level category when this is a sub-category.
+    pub parent: Option<ParentCategory>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParentCategory {
+    pub id: CategoryId,
+    pub name: String,
+}
+
+/// The series a post belongs to and its part number.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesRef {
+    pub id: SeriesId,
+    pub title: String,
+    pub part_label: PartLabel,
+    pub position: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Series {
+    pub id: SeriesId,
+    pub title: String,
+    pub part_label: PartLabel,
+    pub description: Option<String>,
+    /// Published parts.
+    pub post_count: u64,
+}
+
+/// One published part of a series, for the post page's navigation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SeriesPart {
+    pub id: PostId,
+    pub slug: String,
+    pub title: String,
+    pub position: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,18 +86,28 @@ pub struct PostSummary {
     /// Public URL key (`/blog/<slug>`); unguessable, so posts cannot be enumerated.
     pub slug: String,
     pub title: String,
+    /// The first image of `media` (cards, link previews).
     pub image: Option<String>,
+    pub media: Vec<PostMedia>,
     pub description: Option<String>,
     pub category: Option<CategoryRef>,
+    pub series: Option<SeriesRef>,
     pub author: AuthorRef,
     pub published_at: DateTime<Utc>,
-    pub featured: bool,
+    /// Place in the /blog carousel (1 = first slide); `None` = not featured.
+    pub featured_rank: Option<u16>,
     pub like_count: u64,
     pub comment_count: u64,
     pub share_count: u64,
+    pub repost_count: u64,
+    pub view_count: u64,
 }
 
 impl PostSummary {
+    pub fn featured(&self) -> bool {
+        self.featured_rank.is_some()
+    }
+
     /// The cursor that continues a feed after this post.
     pub fn cursor(&self) -> FeedCursor {
         FeedCursor {
@@ -74,6 +125,7 @@ pub struct PostRecord {
     pub status: PostStatus,
     pub updated_at: Option<DateTime<Utc>>,
     pub liked_by_me: bool,
+    pub reposted_by_me: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +140,8 @@ pub struct PostDetail {
     pub post: PostRecord,
     pub previous: Option<PostLink>,
     pub next: Option<PostLink>,
+    /// Every published part of the post's series, in order (empty outside a series).
+    pub series_parts: Vec<SeriesPart>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,6 +155,47 @@ pub struct PostPage {
 pub struct LikeState {
     pub like_count: u64,
     pub liked_by_me: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RepostState {
+    pub repost_count: u64,
+    pub reposted_by_me: bool,
+}
+
+/// What anyone can see about a person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicProfile {
+    pub id: UserId,
+    pub name: String,
+    pub username: String,
+    pub profile_pic: Option<String>,
+    pub bio: Option<String>,
+    pub role: Role,
+    pub joined_at: DateTime<Utc>,
+    pub repost_count: u64,
+}
+
+/// A post someone reposted, with when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repost {
+    pub reposted_at: DateTime<Utc>,
+    pub post: PostSummary,
+}
+
+impl Repost {
+    pub fn cursor(&self) -> FeedCursor {
+        FeedCursor {
+            published_at: self.reposted_at,
+            id: self.post.id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepostPage {
+    pub items: Vec<Repost>,
+    pub next_cursor: Option<FeedCursor>,
 }
 
 /// A comment row with its author and like state for the viewer.
@@ -150,6 +245,33 @@ pub struct PostFilter {
 pub enum CategoryWriteError {
     #[error("category name already exists")]
     DuplicateName,
+    /// The parent is missing or is itself a sub-category, or the category has children.
+    #[error("not a valid parent category")]
+    BadParent,
+    #[error(transparent)]
+    Infra(#[from] InfraError),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CategoryDeleted {
+    Deleted,
+    Missing,
+    HasSubcategories,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum PostWriteError {
+    /// Another post already holds this part number in the series.
+    #[error("series position taken")]
+    SeriesPositionTaken,
+    #[error(transparent)]
+    Infra(#[from] InfraError),
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SeriesWriteError {
+    #[error("series title already exists")]
+    DuplicateTitle,
     #[error(transparent)]
     Infra(#[from] InfraError),
 }
@@ -158,10 +280,29 @@ pub enum CategoryWriteError {
 pub trait BlogRepository: Send + Sync {
     async fn categories(&self) -> Result<Vec<Category>, InfraError>;
     async fn category_exists(&self, id: CategoryId) -> Result<bool, InfraError>;
-    async fn create_category(&self, name: &str) -> Result<CategoryId, CategoryWriteError>;
-    async fn rename_category(&self, id: CategoryId, name: &str)
-        -> Result<bool, CategoryWriteError>;
-    async fn delete_category(&self, id: CategoryId) -> Result<bool, InfraError>;
+    async fn create_category(
+        &self,
+        name: &str,
+        parent: Option<CategoryId>,
+    ) -> Result<CategoryId, CategoryWriteError>;
+    async fn update_category(
+        &self,
+        id: CategoryId,
+        name: &str,
+        parent: Option<CategoryId>,
+    ) -> Result<bool, CategoryWriteError>;
+    async fn delete_category(&self, id: CategoryId) -> Result<CategoryDeleted, InfraError>;
+
+    async fn series_list(&self) -> Result<Vec<Series>, InfraError>;
+    async fn series_exists(&self, id: SeriesId) -> Result<bool, InfraError>;
+    async fn create_series(&self, draft: &SeriesDraft) -> Result<SeriesId, SeriesWriteError>;
+    async fn update_series(
+        &self,
+        id: SeriesId,
+        draft: &SeriesDraft,
+    ) -> Result<bool, SeriesWriteError>;
+    async fn delete_series(&self, id: SeriesId) -> Result<bool, InfraError>;
+    async fn series_parts(&self, id: SeriesId) -> Result<Vec<SeriesPart>, InfraError>;
 
     /// Published posts newest first, after `after`, at most `limit` rows.
     async fn published_posts(
@@ -170,8 +311,10 @@ pub trait BlogRepository: Send + Sync {
         after: Option<FeedCursor>,
         limit: u32,
     ) -> Result<Vec<PostSummary>, InfraError>;
-    /// The blog's hero: newest featured published post, else the newest published post.
-    async fn featured_post(&self) -> Result<Option<PostSummary>, InfraError>;
+    /// The carousel: featured published posts in order, else the newest published post.
+    async fn featured_posts(&self) -> Result<Vec<PostSummary>, InfraError>;
+    /// Replaces the carousel order (first id = first slide). Returns how many are featured.
+    async fn set_featured_order(&self, ids: &[PostId]) -> Result<u32, InfraError>;
     async fn all_posts(&self, filter: &PostFilter) -> Result<Vec<PostRecord>, InfraError>;
     async fn post(
         &self,
@@ -184,20 +327,23 @@ pub trait BlogRepository: Send + Sync {
         id: PostId,
     ) -> Result<(Option<PostLink>, Option<PostLink>), InfraError>;
     async fn post_id_by_slug(&self, slug: &str) -> Result<Option<PostId>, InfraError>;
+    /// Writes the post and its media together.
     async fn insert_post(
         &self,
         author: UserId,
         draft: &PostDraft,
         slug: &str,
-    ) -> Result<PostId, InfraError>;
+    ) -> Result<PostId, PostWriteError>;
     /// `slug` replaces the current one when given (drafts only: published URLs never change).
     async fn update_post(
         &self,
         id: PostId,
         draft: &PostDraft,
         slug: Option<&str>,
-    ) -> Result<bool, InfraError>;
+    ) -> Result<bool, PostWriteError>;
     async fn delete_post(&self, id: PostId) -> Result<bool, InfraError>;
+    /// Back to draft and out of the carousel.
+    async fn unpublish_post(&self, id: PostId) -> Result<bool, InfraError>;
     /// True while any post (cover or body) or profile still points at this upload.
     async fn media_referenced(&self, key: &MediaKey) -> Result<bool, InfraError>;
     async fn set_post_like(
@@ -213,6 +359,22 @@ pub trait BlogRepository: Send + Sync {
         sharer: &str,
         channel: ShareChannel,
     ) -> Result<u64, InfraError>;
+    /// Counts one view per viewer per day; returns the post's total.
+    async fn record_view(&self, post: PostId, viewer: &str) -> Result<u64, InfraError>;
+    async fn set_repost(
+        &self,
+        post: PostId,
+        user: UserId,
+        on: bool,
+    ) -> Result<RepostState, InfraError>;
+    async fn public_profile(&self, username: &str) -> Result<Option<PublicProfile>, InfraError>;
+    /// Published posts a person reposted, newest repost first.
+    async fn user_reposts(
+        &self,
+        user: UserId,
+        after: Option<FeedCursor>,
+        limit: u32,
+    ) -> Result<Vec<Repost>, InfraError>;
 
     async fn comments(
         &self,
@@ -317,12 +479,56 @@ fn new_slug(title: &str) -> String {
     post_slug(title, &uuid::Uuid::new_v4().simple().to_string())
 }
 
-/// Uploads referenced by a post's cover and body.
+/// Uploads referenced by a post's gallery and body.
 fn media_of(post: &PostRecord) -> Vec<MediaKey> {
-    let mut text = post.summary.image.clone().unwrap_or_default();
-    text.push('\n');
+    let mut text = String::new();
+    for item in post
+        .summary
+        .media
+        .iter()
+        .filter(|m| m.kind != MediaItemKind::YouTube)
+    {
+        text.push_str(&item.url);
+        text.push('\n');
+    }
     text.push_str(&post.content);
     media_keys_in(&text)
+}
+
+/// Most slides the carousel shows.
+pub const MAX_FEATURED: usize = 8;
+
+/// Checks a carousel order: at most eight distinct ids.
+pub fn featured_order(ids: &[PostId]) -> Result<Vec<PostId>, FieldErrors> {
+    if ids.len() > MAX_FEATURED {
+        return Err(FieldErrors::single(
+            "post_ids",
+            format!("The carousel holds at most {MAX_FEATURED} posts"),
+        ));
+    }
+    let mut seen = HashSet::new();
+    if !ids.iter().all(|id| seen.insert(*id)) {
+        return Err(FieldErrors::single(
+            "post_ids",
+            "A post can appear only once",
+        ));
+    }
+    Ok(ids.to_vec())
+}
+
+/// Cuts a `limit + 1` repost fetch to one page.
+pub fn repost_page(mut rows: Vec<Repost>, limit: u32) -> RepostPage {
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let more = rows.len() > limit;
+    rows.truncate(limit);
+    RepostPage {
+        next_cursor: if more {
+            rows.last().map(Repost::cursor)
+        } else {
+            None
+        },
+        items: rows,
+    }
 }
 
 pub struct CommentInput<'a> {
@@ -393,8 +599,9 @@ impl BlogService {
         Ok(feed_page(rows, request.limit))
     }
 
-    pub async fn featured(&self) -> Result<Option<PostSummary>, AppError> {
-        Ok(self.repo.featured_post().await?)
+    /// The /blog carousel, in order.
+    pub async fn featured(&self) -> Result<Vec<PostSummary>, AppError> {
+        Ok(self.repo.featured_posts().await?)
     }
 
     pub async fn post(&self, id: PostId, viewer: Option<&Session>) -> Result<PostDetail, AppError> {
@@ -404,11 +611,63 @@ impl BlogService {
         } else {
             (None, None)
         };
+        let series_parts = match &post.summary.series {
+            Some(series) => self.repo.series_parts(series.id).await?,
+            None => Vec::new(),
+        };
         Ok(PostDetail {
             post,
             previous,
             next,
+            series_parts,
         })
+    }
+
+    pub async fn series(&self) -> Result<Vec<Series>, AppError> {
+        Ok(self.repo.series_list().await?)
+    }
+
+    /// Anyone reading a published post counts once a day. `viewer` is an opaque hashed key.
+    pub async fn record_view(&self, id: PostId, viewer: &str) -> Result<u64, AppError> {
+        match self.repo.post(id, None).await? {
+            Some(post) if post.status == PostStatus::Published => {}
+            _ => return Err(AppError::NotFound),
+        }
+        Ok(self.repo.record_view(id, viewer).await?)
+    }
+
+    pub async fn set_repost(
+        &self,
+        id: PostId,
+        viewer: &Session,
+        on: bool,
+    ) -> Result<RepostState, AppError> {
+        self.published_post(id, viewer).await?;
+        Ok(self.repo.set_repost(id, viewer.user_id, on).await?)
+    }
+
+    pub async fn profile(&self, username: &str) -> Result<PublicProfile, AppError> {
+        let username = username.trim();
+        if username.is_empty() || username.len() > 50 {
+            return Err(AppError::NotFound);
+        }
+        self.repo
+            .public_profile(username)
+            .await?
+            .ok_or(AppError::NotFound)
+    }
+
+    pub async fn reposts(
+        &self,
+        username: &str,
+        request: FeedRequest,
+    ) -> Result<RepostPage, AppError> {
+        let profile = self.profile(username).await?;
+        let rows = self
+            .repo
+            .user_reposts(profile.id, request.after, request.limit + 1)
+            .await?;
+        Ok(repost_page(rows, request.limit))
     }
 
     async fn visible_post(
@@ -599,7 +858,69 @@ impl BlogService {
                 )));
             }
         }
+        if let Some(place) = draft.series {
+            if !self.repo.series_exists(place.series_id).await? {
+                return Err(AppError::Validation(FieldErrors::single(
+                    "series_id",
+                    "Choose an existing series",
+                )));
+            }
+        }
         Ok(draft)
+    }
+
+    /// Sets the carousel: these posts, in this order; every other post leaves it.
+    pub async fn set_featured(
+        &self,
+        viewer: &Session,
+        ids: &[PostId],
+    ) -> Result<Vec<PostSummary>, AppError> {
+        Self::require_admin(viewer)?;
+        let ids = featured_order(ids).map_err(AppError::Validation)?;
+        let count = self.repo.set_featured_order(&ids).await?;
+        tracing::info!(featured = count, "carousel order set");
+        Ok(self.repo.featured_posts().await?)
+    }
+
+    pub async fn create_series(
+        &self,
+        viewer: &Session,
+        title: &str,
+        part_label: &str,
+        description: Option<&str>,
+    ) -> Result<SeriesId, AppError> {
+        Self::require_admin(viewer)?;
+        let draft =
+            SeriesDraft::parse(title, part_label, description).map_err(AppError::Validation)?;
+        self.repo.create_series(&draft).await.map_err(series_error)
+    }
+
+    pub async fn update_series(
+        &self,
+        viewer: &Session,
+        id: SeriesId,
+        title: &str,
+        part_label: &str,
+        description: Option<&str>,
+    ) -> Result<(), AppError> {
+        Self::require_admin(viewer)?;
+        let draft =
+            SeriesDraft::parse(title, part_label, description).map_err(AppError::Validation)?;
+        match self.repo.update_series(id, &draft).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(AppError::NotFound),
+            Err(e) => Err(series_error(e)),
+        }
+    }
+
+    /// Its posts stay, outside any series.
+    pub async fn delete_series(&self, viewer: &Session, id: SeriesId) -> Result<(), AppError> {
+        Self::require_admin(viewer)?;
+        if self.repo.delete_series(id).await? {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
     }
 
     pub async fn create_post(
@@ -612,7 +933,8 @@ impl BlogService {
         let id = self
             .repo
             .insert_post(viewer.user_id, &draft, &new_slug(&draft.title))
-            .await?;
+            .await
+            .map_err(post_error)?;
         tracing::info!(post_id = id, status = draft.status.as_str(), "post created");
         self.admin_post(viewer, id).await
     }
@@ -629,7 +951,12 @@ impl BlogService {
         // Until a post has been public its URL can follow the title; after that it is fixed.
         let slug = (before.status == PostStatus::Draft && before.summary.title != draft.title)
             .then(|| new_slug(&draft.title));
-        if !self.repo.update_post(id, &draft, slug.as_deref()).await? {
+        if !self
+            .repo
+            .update_post(id, &draft, slug.as_deref())
+            .await
+            .map_err(post_error)?
+        {
             return Err(AppError::NotFound);
         }
         tracing::info!(post_id = id, status = draft.status.as_str(), "post updated");
@@ -650,42 +977,73 @@ impl BlogService {
         Ok(())
     }
 
+    /// `parent` makes it a sub-category of a top-level category.
     pub async fn create_category(
         &self,
         viewer: &Session,
         name: &str,
-    ) -> Result<CategoryRef, AppError> {
+        parent: Option<CategoryId>,
+    ) -> Result<Category, AppError> {
         Self::require_admin(viewer)?;
         let name = parse_category_name(name).map_err(AppError::Validation)?;
-        match self.repo.create_category(&name).await {
-            Ok(id) => Ok(CategoryRef { id, name }),
+        match self.repo.create_category(&name, parent).await {
+            Ok(id) => Ok(Category {
+                id,
+                name,
+                parent_id: parent,
+                post_count: 0,
+            }),
             Err(e) => Err(category_error(e)),
         }
     }
 
-    pub async fn rename_category(
+    pub async fn update_category(
         &self,
         viewer: &Session,
         id: CategoryId,
         name: &str,
-    ) -> Result<CategoryRef, AppError> {
+        parent: Option<CategoryId>,
+    ) -> Result<(), AppError> {
         Self::require_admin(viewer)?;
         let name = parse_category_name(name).map_err(AppError::Validation)?;
-        match self.repo.rename_category(id, &name).await {
-            Ok(true) => Ok(CategoryRef { id, name }),
+        match self.repo.update_category(id, &name, parent).await {
+            Ok(true) => Ok(()),
             Ok(false) => Err(AppError::NotFound),
             Err(e) => Err(category_error(e)),
         }
     }
 
-    /// Posts in the category become uncategorised.
+    /// Posts in the category become uncategorised. A category with sub-categories stays.
     pub async fn delete_category(&self, viewer: &Session, id: CategoryId) -> Result<(), AppError> {
         Self::require_admin(viewer)?;
-        if self.repo.delete_category(id).await? {
-            Ok(())
-        } else {
-            Err(AppError::NotFound)
+        match self.repo.delete_category(id).await? {
+            CategoryDeleted::Deleted => Ok(()),
+            CategoryDeleted::Missing => Err(AppError::NotFound),
+            CategoryDeleted::HasSubcategories => Err(AppError::Conflict(FieldErrors::single(
+                "id",
+                "Move or delete its sub-categories first",
+            ))),
         }
+    }
+}
+
+fn post_error(error: PostWriteError) -> AppError {
+    match error {
+        PostWriteError::SeriesPositionTaken => AppError::Conflict(FieldErrors::single(
+            "series_position",
+            "Another post already has this part number",
+        )),
+        PostWriteError::Infra(e) => e.into(),
+    }
+}
+
+fn series_error(error: SeriesWriteError) -> AppError {
+    match error {
+        SeriesWriteError::DuplicateTitle => AppError::Conflict(FieldErrors::single(
+            "title",
+            "A series with this title already exists",
+        )),
+        SeriesWriteError::Infra(e) => e.into(),
     }
 }
 
@@ -693,7 +1051,11 @@ fn category_error(error: CategoryWriteError) -> AppError {
     match error {
         CategoryWriteError::DuplicateName => AppError::Conflict(FieldErrors::single(
             "name",
-            "A category with this name already exists",
+            "A category with this name already exists here",
+        )),
+        CategoryWriteError::BadParent => AppError::Validation(FieldErrors::single(
+            "parent_id",
+            "Pick a top-level category (sub-categories go one level deep)",
         )),
         CategoryWriteError::Infra(e) => e.into(),
     }
@@ -757,8 +1119,10 @@ mod tests {
             slug: format!("post-{id:08x}"),
             title: format!("post {id}"),
             image: None,
+            media: Vec::new(),
             description: None,
             category: None,
+            series: None,
             author: AuthorRef {
                 id: user(1),
                 name: "author".into(),
@@ -769,11 +1133,54 @@ mod tests {
                 .with_ymd_and_hms(2026, 12, 29, 0, minute, 0)
                 .single()
                 .expect("date"),
-            featured: false,
+            featured_rank: None,
             like_count: 0,
             comment_count: 0,
             share_count: 0,
+            repost_count: 0,
+            view_count: 0,
         }
+    }
+
+    #[test]
+    fn carousel_order_is_short_and_distinct() {
+        assert_eq!(featured_order(&[3, 1, 2]).expect("ok"), [3, 1, 2]);
+        assert!(featured_order(&[1, 1]).is_err());
+        assert!(featured_order(&[1, 2, 3, 4, 5, 6, 7, 8, 9]).is_err());
+        assert!(featured_order(&[]).expect("empty clears").is_empty());
+    }
+
+    #[test]
+    fn repost_pages_continue_from_the_last_repost() {
+        let at = |m| {
+            Utc.with_ymd_and_hms(2026, 12, 29, 1, m, 0)
+                .single()
+                .expect("date")
+        };
+        let rows = vec![
+            Repost {
+                reposted_at: at(3),
+                post: summary(9, 1),
+            },
+            Repost {
+                reposted_at: at(2),
+                post: summary(4, 2),
+            },
+            Repost {
+                reposted_at: at(1),
+                post: summary(7, 3),
+            },
+        ];
+        let page = repost_page(rows.clone(), 2);
+        assert_eq!(page.items.len(), 2);
+        assert_eq!(
+            page.next_cursor,
+            Some(FeedCursor {
+                published_at: at(2),
+                id: 4
+            })
+        );
+        assert_eq!(repost_page(rows, 3).next_cursor, None);
     }
 
     #[test]

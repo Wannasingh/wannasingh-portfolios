@@ -1,7 +1,7 @@
 "use client";
 
-// PF-23: /blog — the featured post as a hero, then every post as an endless feed
-// (keyset pages from the API, skeletons while loading). Filtering hides the hero.
+// PF-23/25: /blog — the featured posts as a carousel, then every post as an endless feed
+// (keyset pages from the API, skeletons while loading). Filtering hides the carousel.
 
 import { useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
@@ -15,7 +15,8 @@ import { ApiError } from "@/lib/api/client";
 import { blogApi } from "@/lib/api/endpoints";
 import type { Category, PostSummary } from "@/lib/api/types";
 import { PostFeedItem, PostFeedItemSkeleton } from "@/features/blog/post-feed-item";
-import { PostHero, PostHeroSkeleton } from "@/features/blog/post-hero";
+import { FeaturedCarousel } from "@/features/blog/featured-carousel";
+import { PostHeroSkeleton } from "@/features/blog/post-hero";
 import { SAMPLE_CATEGORIES, SAMPLE_POSTS } from "@/features/blog/sample-posts";
 import { usePostFeed } from "@/features/blog/use-post-feed";
 
@@ -49,13 +50,15 @@ export default function BlogIndexPage() {
 
   const feed = usePostFeed(filter);
   const featured = useAsync(() =>
-    orSample(blogApi.featured(), { post: SAMPLE_POSTS[0] ?? null }),
+    orSample(blogApi.featured(), { items: SAMPLE_POSTS.slice(0, 3) }),
   );
   const categories = useAsync<Category[]>(() =>
     orSample(blogApi.categories(), SAMPLE_CATEGORIES),
   );
 
-  const hero = !filtered ? (featured.data?.post ?? null) : null;
+  const slides = filtered ? [] : (featured.data?.items ?? []);
+  // Only one slide (nothing featured, newest shown): don't repeat it in the feed.
+  const hero = slides.length === 1 ? slides[0] : null;
   const items: PostSummary[] = hero ? feed.items.filter((p) => p.id !== hero.id) : feed.items;
   const sentinel = useInfiniteScroll<HTMLDivElement>(feed.loadMore, feed.status === "idle");
 
@@ -79,9 +82,9 @@ export default function BlogIndexPage() {
       )}
 
       {!filtered && (
-        <section aria-label="Featured post" className="mb-14">
+        <section aria-label="Featured posts" className="mb-14">
           {featured.status === "loading" && <PostHeroSkeleton />}
-          {hero && <PostHero post={hero} />}
+          <FeaturedCarousel posts={slides} />
         </section>
       )}
 
@@ -125,7 +128,7 @@ export default function BlogIndexPage() {
                 ))}
             </ul>
 
-            {feed.status === "done" && items.length === 0 && !hero && (
+            {feed.status === "done" && items.length === 0 && slides.length === 0 && (
               <EmptyState
                 className="py-16"
                 title={filtered ? "No posts match." : "Nothing published yet."}
@@ -154,7 +157,7 @@ export default function BlogIndexPage() {
               </div>
             )}
 
-            {feed.status === "done" && (items.length > 0 || hero) && (
+            {feed.status === "done" && (items.length > 0 || slides.length > 0) && (
               <p className="py-10 text-center font-mono text-[11px] uppercase tracking-[0.2em] text-muted-foreground/70">
                 — that’s everything —
               </p>

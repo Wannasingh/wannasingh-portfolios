@@ -3,6 +3,7 @@ mod blog;
 mod google;
 mod health;
 mod media;
+mod moderation;
 mod profile;
 
 use std::time::Duration;
@@ -38,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/me/profile", put(profile::update))
         .route("/blog/categories", get(blog::categories))
         .route("/blog/featured", get(blog::featured))
+        .route("/blog/series", get(blog::series))
         .route("/blog/posts", get(blog::posts))
         .route("/blog/posts/{slug}", get(blog::post))
         .route(
@@ -45,6 +47,18 @@ pub fn router(state: AppState) -> Router {
             post(blog::like).delete(blog::unlike),
         )
         .route("/blog/posts/{slug}/share", post(blog::share))
+        .route("/blog/posts/{slug}/view", post(blog::view))
+        .route(
+            "/blog/posts/{slug}/repost",
+            post(blog::repost).delete(blog::unrepost),
+        )
+        .route("/blog/posts/{slug}/report", post(moderation::report_post))
+        .route(
+            "/blog/comments/{id}/report",
+            post(moderation::report_comment),
+        )
+        .route("/users/{username}", get(blog::profile))
+        .route("/users/{username}/reposts", get(blog::profile_reposts))
         .route(
             "/blog/posts/{slug}/comments",
             get(blog::comments).post(blog::add_comment),
@@ -58,20 +72,24 @@ pub fn router(state: AppState) -> Router {
             post(blog::like_comment).delete(blog::unlike_comment),
         )
         .route(
-            "/admin/blog/posts",
-            get(blog::admin_posts).post(blog::create_post),
-        )
-        .route(
             "/admin/blog/posts/{id}",
-            get(blog::admin_post)
-                .put(blog::update_post)
-                .delete(blog::delete_post),
+            get(blog::admin_post).delete(blog::delete_post),
         )
+        .route("/admin/blog/posts", get(blog::admin_posts))
+        .route("/admin/blog/featured", put(blog::set_featured))
         .route("/admin/blog/categories", post(blog::create_category))
         .route(
             "/admin/blog/categories/{id}",
-            put(blog::rename_category).delete(blog::delete_category),
+            put(blog::update_category).delete(blog::delete_category),
         )
+        .route("/admin/blog/series", post(blog::create_series))
+        .route(
+            "/admin/blog/series/{id}",
+            put(blog::update_series).delete(blog::delete_series),
+        )
+        .route("/admin/blog/reports", get(moderation::queue))
+        .route("/admin/blog/reports/count", get(moderation::open_count))
+        .route("/admin/blog/reports/{id}", put(moderation::resolve))
         .route("/media/{*key}", get(media::serve))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TimeoutLayer::with_status_code(
@@ -79,19 +97,32 @@ pub fn router(state: AppState) -> Router {
             Duration::from_secs(15),
         ));
 
-    // Uploads are the only bodies allowed past 1 MB (image limit plus multipart framing).
+    // A long post (up to 500,000 characters, 3 bytes each in Thai) needs more than 1 MB.
+    let editor_limit = 2 * 1024 * 1024;
+    let editor = Router::new()
+        .route("/admin/blog/posts", post(blog::create_post))
+        .route("/admin/blog/posts/{id}", put(blog::update_post))
+        .layer(DefaultBodyLimit::max(editor_limit))
+        .layer(RequestBodyLimitLayer::new(editor_limit))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ));
+
+    // Uploads are the largest bodies (100 MB video plus multipart framing).
     let upload_limit = MAX_UPLOAD_BYTES + 64 * 1024;
     let uploads = Router::new()
         .route("/admin/uploads", post(media::upload))
         .layer(DefaultBodyLimit::max(upload_limit))
         .layer(RequestBodyLimitLayer::new(upload_limit))
-        // 10 MB on a slow connection: allow two minutes instead of the usual 15 s.
+        // 100 MB on a slow connection: allow ten minutes instead of the usual 15 s.
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(120),
+            Duration::from_secs(600),
         ));
 
     let api = api
+        .merge(editor)
         .merge(uploads)
         .fallback(|| async { ApiError::not_found() });
 

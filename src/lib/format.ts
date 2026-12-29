@@ -104,3 +104,43 @@ export function formatRelative(
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
 }
+
+/** URL fragment for a heading ("Galera & you" → "galera-you"); keeps Thai and other letters. */
+export function headingId(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+export interface Heading {
+  id: string;
+  text: string;
+  level: 2 | 3;
+}
+
+/** `##` and `###` headings of a Markdown body, outside code fences, with unique ids. */
+export function markdownHeadings(markdown: string): Heading[] {
+  const seen = new Map<string, number>();
+  const headings: Heading[] = [];
+  let fenced = false;
+  for (const line of markdown.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    const match = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line);
+    if (!match) continue;
+    const text = match[2].replace(/[*_`~]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
+    const base = headingId(text) || "section";
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    headings.push({
+      id: n === 0 ? base : `${base}-${n}`,
+      text,
+      level: match[1].length === 3 ? 3 : 2,
+    });
+  }
+  return headings;
+}
+

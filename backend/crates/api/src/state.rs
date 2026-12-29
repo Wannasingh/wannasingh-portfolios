@@ -3,6 +3,7 @@ use std::sync::Arc;
 use portfolio_application::auth::AuthService;
 use portfolio_application::blog::BlogService;
 use portfolio_application::media::MediaService;
+use portfolio_application::moderation::ModerationService;
 use portfolio_infrastructure::Database;
 
 use crate::session::CookieSettings;
@@ -14,6 +15,7 @@ pub struct AppState {
     pub auth: AuthService,
     pub blog: BlogService,
     pub media: MediaService,
+    pub moderation: ModerationService,
     pub health: Arc<dyn HealthProbe>,
     pub cookies: CookieSettings,
     pub login_throttle: LoginThrottle,

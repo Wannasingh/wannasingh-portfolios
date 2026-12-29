@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, MessageSquare } from "lucide-react";
+import { ArrowLeft, ArrowRight, Eye, MessageSquare } from "lucide-react";
 import { useAsync } from "@/hooks/use-async";
 import { ApiError } from "@/lib/api/client";
 import { blogApi } from "@/lib/api/endpoints";
 import type { PostDetail, PostLink } from "@/lib/api/types";
 import { formatDate, readingTime } from "@/lib/format";
-import { resolveImageUrl } from "@/app/lib/storage-utils";
 import { PageColumn } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
@@ -20,6 +19,12 @@ import { LikeButton } from "@/features/blog/like-button";
 import { PostMarkdown } from "@/features/blog/post-markdown";
 import { ReadingProgress } from "@/features/blog/reading-progress";
 import { ShareMenu } from "@/features/blog/share-menu";
+import { MediaGallery } from "@/features/blog/post-media";
+import { PostContents } from "@/features/blog/post-contents";
+import { partLabel } from "@/features/blog/post-meta";
+import { ReportMenu } from "@/features/blog/report-menu";
+import { RepostButton } from "@/features/blog/repost-button";
+import { SeriesNav } from "@/features/blog/series-nav";
 import { BackLink } from "@/components/ui/back-link";
 
 export default function PostPage({ slug }: Readonly<{ slug: string }>) {
@@ -55,8 +60,23 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
   const article = useRef<HTMLElement>(null);
   const [commentCount, setCommentCount] = useState(post.comment_count);
   const onCountChange = useCallback((n: number) => setCommentCount(n), []);
-  const color = categoryColor(post.category?.id);
-  const { hasRole } = useAuth();
+  const color = categoryColor(post.category?.parent?.id ?? post.category?.id);
+  const { hasRole, user } = useAuth();
+  const [views, setViews] = useState(post.view_count);
+  const published = post.status === "published";
+
+  // One read per reader per day; the API answers with the stored total.
+  useEffect(() => {
+    if (!published) return;
+    let live = true;
+    blogApi
+      .view(post.slug)
+      .then((v) => live && setViews(v.view_count))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [post.slug, published]);
 
   return (
     <>
@@ -70,14 +90,33 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
                 className="h-2 w-2 rounded-full"
                 style={{ background: color }}
               />
+              {post.category?.parent && `${post.category.parent.name} / `}
               {post.category?.name ?? "Notes"}
             </span>
+            {post.series && (
+              <>
+                <span>·</span>
+                <span>
+                  {post.series.title}
+                  {post.series.position !== null &&
+                    ` · ${partLabel(post.series.part_label)} ${post.series.position}`}
+                </span>
+              </>
+            )}
             <span>·</span>
             <time dateTime={post.published_at}>
               {formatDate(post.published_at)}
             </time>
             <span>·</span>
             <span>{readingTime(post.content)} read</span>
+            {published && (
+              <>
+                <span>·</span>
+                <span className="inline-flex items-center gap-1 tabular-nums" aria-label={`${views} views`}>
+                  <Eye className="h-3 w-3" aria-hidden /> {views}
+                </span>
+              </>
+            )}
             {post.status === "draft" && (
               <Badge variant="notice">draft · only admins see this</Badge>
             )}
@@ -98,26 +137,31 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
               {post.description}
             </p>
           )}
-          <div className="mt-8 flex items-center gap-3">
+          <Link
+            href={`/u/${encodeURIComponent(post.author.username)}`}
+            className="group mt-8 flex w-fit items-center gap-3"
+          >
             <UserAvatar src={post.author.profile_pic} name={post.author.name} />
             <div className="text-[12px] leading-tight">
-              <p className="text-foreground">{post.author.name}</p>
+              <p className="text-foreground group-hover:underline">{post.author.name}</p>
               <p className="font-mono text-[11px] text-muted-foreground">
                 @{post.author.username}
                 {post.updated_at && ` · updated ${formatDate(post.updated_at)}`}
               </p>
             </div>
-          </div>
+          </Link>
         </header>
 
-        {post.image && (
-          // eslint-disable-next-line @next/next/no-img-element -- cover images come from any allowed host
-          <img
-            src={resolveImageUrl(post.image)}
-            alt=""
-            className="mb-10 aspect-[16/9] w-full rounded-sm border border-border object-cover"
-          />
+        {post.media.length > 0 && (
+          <div className="mb-10">
+            <MediaGallery media={post.media} />
+          </div>
         )}
+
+        {post.series && (
+          <SeriesNav series={post.series} parts={post.series_parts} currentId={post.id} />
+        )}
+        <PostContents content={post.content} />
 
         <PostMarkdown content={post.content} />
       </article>
@@ -146,13 +190,29 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
             <MessageSquare className="h-4 w-4" />{" "}
             <span className="tabular-nums">{commentCount}</span>
           </a>
+          {published && (
+            <RepostButton
+              slug={post.slug}
+              initial={{ repost_count: post.repost_count, reposted_by_me: post.reposted_by_me }}
+            />
+          )}
         </div>
-        <ShareMenu
-          slug={post.slug}
-          title={post.title}
-          path={postHref(post)}
-          initialCount={post.share_count}
-        />
+        <div className="flex items-center gap-5">
+          {published && user?.id !== post.author.id && (
+            <ReportMenu
+              icon
+              label="Report post"
+              className="hit-area text-muted-foreground hover:text-foreground"
+              onReport={(body) => blogApi.reportPost(post.slug, body)}
+            />
+          )}
+          <ShareMenu
+            slug={post.slug}
+            title={post.title}
+            path={postHref(post)}
+            initialCount={post.share_count}
+          />
+        </div>
       </div>
 
       <Neighbours previous={post.previous} next={post.next} />

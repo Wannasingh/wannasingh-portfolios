@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
+  Flag,
   KeyRound,
+  Repeat2,
   LayoutDashboard,
   LogOut,
   MessageCircle,
@@ -99,6 +101,13 @@ export function AccountMenu({
         <Link href="/account" onClick={close} className={itemClass}>
           <UserRound className="h-3.5 w-3.5" /> Profile
         </Link>
+        <Link
+          href={`/u/${encodeURIComponent(user.username)}`}
+          onClick={close}
+          className={itemClass}
+        >
+          <Repeat2 className="h-3.5 w-3.5" /> Reposts
+        </Link>
         <Link href="/messages" onClick={close} className={itemClass}>
           <MessageCircle className="h-3.5 w-3.5" /> Messages
           {unread > 0 && <span className="ml-auto text-primary">{unread}</span>}
@@ -109,6 +118,11 @@ export function AccountMenu({
         {user.role === "admin" && (
           <Link href="/admin/blog" onClick={close} className={itemClass}>
             <LayoutDashboard className="h-3.5 w-3.5" /> Admin
+          </Link>
+        )}
+        {user.role === "admin" && (
+          <Link href="/admin/blog/reports" onClick={close} className={itemClass}>
+            <Flag className="h-3.5 w-3.5" /> Reports
           </Link>
         )}
         <button

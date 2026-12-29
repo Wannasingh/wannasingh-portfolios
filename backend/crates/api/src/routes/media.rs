@@ -1,8 +1,8 @@
-//! /api/v1/admin/uploads (admins upload images) and /api/v1/media/{key} (anyone reads).
+//! /api/v1/admin/uploads (admins upload images and videos) and /api/v1/media/{key} (anyone reads).
 
 use axum::body::Body;
 use axum::extract::{Multipart, Path, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::Serialize;
@@ -77,13 +77,26 @@ pub async fn upload(
 
 /// Streams an image from the private bucket. Keys are random and never reused, so the
 /// response is cacheable forever. The headers stop a browser from treating it as a page.
+/// Videos ask for byte ranges (seeking, Safari); a single range is answered with 206.
 pub async fn serve(
     State(state): State<AppState>,
     Path(key): Path<String>,
+    request_headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let media = state.media.open(&key).await?;
+    let range = request_headers
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok());
+    let media = state.media.open(&key, range).await?;
+    let partial = media.object.content_range.clone();
     let mut response = Body::from_stream(media.object.body).into_response();
+    if partial.is_some() {
+        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+    }
     let headers = response.headers_mut();
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    if let Some(value) = partial.and_then(|v| HeaderValue::from_str(&v).ok()) {
+        headers.insert(header::CONTENT_RANGE, value);
+    }
     headers.insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static(media.content_type),

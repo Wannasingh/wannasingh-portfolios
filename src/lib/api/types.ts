@@ -68,8 +68,56 @@ export interface UpdateProfileRequest {
 export interface Category {
   id: number;
   name: string;
-  /** Published posts in the category (public list only). */
+  /** Categories list: the parent for a sub-category, null for a top-level one. */
+  parent_id?: number | null;
+  /** On a post: the parent category of a sub-category. */
+  parent?: { id: number; name: string } | null;
+  /** Published posts (a top-level category counts its sub-categories too). */
   post_count?: number;
+}
+
+/** Gallery item kinds; matches `MediaItemKind` in the Rust domain. */
+export type MediaKind = "image" | "video" | "youtube";
+
+/** One of a post's up-to-five gallery items, shown uncropped at its own aspect. */
+export interface PostMedia {
+  kind: MediaKind;
+  /** `/media/...` path for uploads; the video id for YouTube. */
+  url: string;
+  width: number | null;
+  height: number | null;
+  alt: string | null;
+}
+
+export type PartLabel = "part" | "chapter" | "episode";
+
+export interface SeriesRef {
+  id: number;
+  title: string;
+  part_label: PartLabel;
+  position: number | null;
+}
+
+export interface Series {
+  id: number;
+  title: string;
+  part_label: PartLabel;
+  description: string | null;
+  /** Published parts. */
+  post_count: number;
+}
+
+export interface SeriesPart {
+  id: number;
+  slug: string;
+  title: string;
+  position: number | null;
+}
+
+export interface SeriesRequest {
+  title: string;
+  part_label: PartLabel;
+  description: string | null;
 }
 
 export type PostStatus = "draft" | "published";
@@ -94,17 +142,25 @@ export interface PostSummary {
   /** Public URL key: /blog/<slug>. */
   slug: string;
   title: string;
+  /** First image of `media` (cards and link previews). */
   image: string | null;
+  media: PostMedia[];
   description: string | null;
   category: Category | null;
+  series: SeriesRef | null;
   author: AuthorRef;
   published_at: string;
-  /** Candidate for the blog hero; the newest featured post wins. */
+  /** In the /blog carousel. */
   featured: boolean;
+  /** Slide position in the carousel, 1 first; null when not featured. */
+  featured_rank: number | null;
   like_count: number;
   comment_count: number;
   /** Distinct readers × channels who shared it (read from the database). */
   share_count: number;
+  repost_count: number;
+  /** Readers counted once a day each. */
+  view_count: number;
 }
 
 export interface PostLink {
@@ -118,10 +174,13 @@ export interface PostDetail extends PostSummary {
   status: PostStatus;
   updated_at: string | null;
   liked_by_me: boolean;
+  reposted_by_me: boolean;
   /** Older published post. */
   previous: PostLink | null;
   /** Newer published post. */
   next: PostLink | null;
+  /** Every published part of the post's series, in order (empty outside a series). */
+  series_parts: SeriesPart[];
 }
 
 export interface AdminPost extends PostSummary {
@@ -130,10 +189,21 @@ export interface AdminPost extends PostSummary {
   updated_at: string | null;
 }
 
+export interface MediaRequest {
+  kind: MediaKind;
+  url: string;
+  width?: number | null;
+  height?: number | null;
+  alt?: string | null;
+}
+
 export interface UpsertPostRequest {
   title: string;
-  image: string | null;
+  /** Up to five, in display order. */
+  media: MediaRequest[];
   category_id: number | null;
+  series_id: number | null;
+  series_position: number | null;
   description: string | null;
   content: string;
   status: PostStatus;
@@ -146,13 +216,78 @@ export interface Feed<T> {
   next_cursor: string | null;
 }
 
-export interface FeaturedPost {
-  post: PostSummary | null;
+/** The /blog carousel in order (one newest post when nothing is featured). */
+export interface FeaturedPosts {
+  items: PostSummary[];
 }
 
 export interface LikeState {
   like_count: number;
   liked_by_me: boolean;
+}
+
+export interface RepostState {
+  repost_count: number;
+  reposted_by_me: boolean;
+}
+
+export interface ViewState {
+  view_count: number;
+}
+
+export interface UserProfile extends PublicProfile {
+  joined_at: string;
+  repost_count: number;
+}
+
+export interface RepostItem {
+  reposted_at: string;
+  post: PostSummary;
+}
+
+/** Matches `ReportReason` in the Rust domain. */
+export type ReportReason =
+  | "spam"
+  | "harassment"
+  | "hate"
+  | "violence"
+  | "sexual"
+  | "misinformation"
+  | "copyright"
+  | "other";
+
+export interface ReportRequest {
+  reason: ReportReason;
+  /** Required for "other". */
+  note?: string | null;
+}
+
+export interface Reported {
+  /** False when you had already reported it. */
+  created: boolean;
+}
+
+export type ReportStatus = "open" | "dismissed" | "actioned";
+export type ReportAction = "dismiss" | "remove_comment" | "unpublish_post";
+
+export interface Report {
+  id: number;
+  post: { id: number; slug: string; title: string; published: boolean };
+  comment: {
+    id: number;
+    text: string | null;
+    deleted: boolean;
+    author: string | null;
+  } | null;
+  reporter: string;
+  reason: ReportReason;
+  note: string | null;
+  status: ReportStatus;
+  action: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  /** Open reports on the same post or comment. */
+  open_for_target: number;
 }
 
 /**

@@ -3,12 +3,13 @@
 // Post body. react-markdown renders no raw HTML and drops unsafe URLs (javascript: etc.),
 // so post content can never inject script into the page.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { resolveImageUrl } from "@/app/lib/storage-utils";
 import { TextLink } from "@/components/ui/text-link";
+import { markdownHeadings } from "@/lib/format";
 
 function CodeBlock({ children }: Readonly<{ children?: React.ReactNode }>) {
   const [copied, setCopied] = useState(false);
@@ -45,22 +46,37 @@ function CodeBlock({ children }: Readonly<{ children?: React.ReactNode }>) {
   );
 }
 
+// Headings get the ids `markdownHeadings` gives them (same order), so the contents list links.
+const heading = "scroll-mt-24";
+
+type HeadingNode = { position?: { start: { line: number } } } | undefined;
+
+/** h1–h3 with ids keyed by their source line. */
+function headingComponents(ids: Map<number, string>): Components {
+  const idOf = (node: HeadingNode) => {
+    const line = node?.position?.start.line;
+    return line === undefined ? undefined : ids.get(line);
+  };
+  return {
+    h1: ({ children, node }) => (
+      <h2 id={idOf(node)} className={`${heading} mb-4 mt-12 text-[20px] font-normal text-foreground`}>
+        {children}
+      </h2>
+    ),
+    h2: ({ children, node }) => (
+      <h2 id={idOf(node)} className={`${heading} mb-4 mt-12 text-[18px] font-normal text-foreground`}>
+        {children}
+      </h2>
+    ),
+    h3: ({ children, node }) => (
+      <h3 id={idOf(node)} className={`${heading} mb-3 mt-10 text-[15px] font-medium text-foreground`}>
+        {children}
+      </h3>
+    ),
+  };
+}
+
 const components: Components = {
-  h1: ({ children }) => (
-    <h2 className="mb-4 mt-12 text-[20px] font-normal text-foreground">
-      {children}
-    </h2>
-  ),
-  h2: ({ children }) => (
-    <h2 className="mb-4 mt-12 text-[18px] font-normal text-foreground">
-      {children}
-    </h2>
-  ),
-  h3: ({ children }) => (
-    <h3 className="mb-3 mt-10 text-[15px] font-medium text-foreground">
-      {children}
-    </h3>
-  ),
   h4: ({ children }) => (
     <h4 className="mb-3 mt-8 font-medium text-foreground">{children}</h4>
   ),
@@ -148,11 +164,65 @@ const components: Components = {
     ) : null,
 };
 
+function headingLines(content: string): Map<number, string> {
+  const headings = markdownHeadings(content);
+  const map = new Map<number, string>();
+  let fenced = false;
+  let h = 0;
+  content.split("\n").forEach((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
+    if (!fenced && /^#{1,3}\s+\S/.test(line) && headings[h]) {
+      map.set(i + 1, headings[h].id);
+      h += 1;
+    }
+  });
+  return map;
+}
+
 export function PostMarkdown({ content }: Readonly<{ content: string }>) {
+  const all = useMemo(
+    () => ({ ...components, ...headingComponents(headingLines(content)) }),
+    [content],
+  );
   return (
     <div className="text-[14px] text-foreground/85">
-      <Markdown remarkPlugins={[remarkGfm]} components={components}>
+      <Markdown remarkPlugins={[remarkGfm]} components={all}>
         {content}
+      </Markdown>
+    </div>
+  );
+}
+
+// Comments: the same safe Markdown, smaller, without images or headings (a heading becomes
+// bold text, an image its alt text), so a comment can't hide a tracking pixel or shout.
+const commentComponents: Components = {
+  ...components,
+  p: ({ children }) => <p className="my-2 leading-relaxed first:mt-0 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5 marker:text-muted-foreground">{children}</ul>,
+  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-5 marker:text-muted-foreground">{children}</ol>,
+  blockquote: ({ children }) => (
+    <blockquote className="my-2 border-l-2 border-foreground/30 pl-3 text-muted-foreground">{children}</blockquote>
+  ),
+  pre: ({ children }) => (
+    <pre className="my-2 overflow-x-auto rounded-sm border border-border bg-muted/40 px-3 py-2 font-mono text-[12px]">
+      {children}
+    </pre>
+  ),
+  hr: () => <hr className="my-3 border-dashed border-border" />,
+};
+
+const COMMENT_DROP = ["img", "h1", "h2", "h3", "h4", "h5", "h6"];
+
+export function CommentMarkdown({ text }: Readonly<{ text: string }>) {
+  return (
+    <div className="min-w-0 break-words text-[13px] text-foreground/90">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={commentComponents}
+        disallowedElements={COMMENT_DROP}
+        unwrapDisallowed
+      >
+        {text}
       </Markdown>
     </div>
   );

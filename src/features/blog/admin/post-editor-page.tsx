@@ -11,6 +11,7 @@ import type {
   AdminPost,
   Category,
   PostStatus,
+  Series,
   UpsertPostRequest,
 } from "@/lib/api/types";
 import { formatDate } from "@/lib/format";
@@ -30,7 +31,9 @@ import {
   type FormErrors,
 } from "@/features/auth/form-errors";
 import { postHref } from "@/features/blog/category-color";
-import { CoverImageField } from "@/features/blog/admin/cover-image-field";
+import { MediaListField } from "@/features/blog/admin/media-list-field";
+import { categoryOptions } from "@/features/blog/admin/category-tree";
+import { partLabel } from "@/features/blog/post-meta";
 import { MarkdownEditor } from "@/features/blog/admin/markdown-editor";
 import { cn } from "@/lib/utils";
 import { BackLink } from "@/components/ui/back-link";
@@ -39,8 +42,10 @@ import { Switch } from "@/components/ui/switch";
 const EMPTY: UpsertPostRequest = {
   title: "",
   description: null,
-  image: null,
+  media: [],
   category_id: null,
+  series_id: null,
+  series_position: null,
   content: "",
   status: "draft",
   featured: false,
@@ -50,8 +55,10 @@ function fromPost(post: AdminPost): UpsertPostRequest {
   return {
     title: post.title,
     description: post.description,
-    image: post.image,
+    media: post.media.map((m) => ({ ...m })),
     category_id: post.category?.id ?? null,
+    series_id: post.series?.id ?? null,
+    series_position: post.series?.position ?? null,
     content: post.content,
     status: post.status,
     featured: post.featured,
@@ -68,6 +75,7 @@ export default function PostEditorPage({
     async () => ({
       post: id === null ? null : await adminBlogApi.post(id),
       categories: await blogApi.categories(),
+      series: await blogApi.series(),
     }),
     [id],
   );
@@ -86,6 +94,7 @@ export default function PostEditorPage({
           key={loaded.data.post?.id ?? "new"}
           post={loaded.data.post}
           categories={loaded.data.categories}
+          series={loaded.data.series}
         />
       )}
     </PageColumn>
@@ -95,7 +104,8 @@ export default function PostEditorPage({
 function Editor({
   post: initialPost,
   categories: initialCategories,
-}: Readonly<{ post: AdminPost | null; categories: Category[] }>) {
+  series,
+}: Readonly<{ post: AdminPost | null; categories: Category[]; series: Series[] }>) {
   const router = useRouter();
   const [post, setPost] = useState(initialPost);
   const [form, setForm] = useState<UpsertPostRequest>(
@@ -269,7 +279,7 @@ function Editor({
           <label htmlFor="featured" className="space-y-1">
             <span className="block text-[13px] text-foreground">Feature on /blog</span>
             <span className="block text-[12px] text-muted-foreground">
-              The newest featured post is the hero at the top of the blog.
+              Adds it to the carousel at the top of the blog (last slide). Reorder in the post list.
             </span>
           </label>
           <Switch
@@ -299,9 +309,9 @@ function Editor({
                 className={selectClass}
               >
                 <option value="">Uncategorised</option>
-                {categories.map((c) => (
+                {categoryOptions(categories).map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.name}
+                    {c.label}
                   </option>
                 ))}
               </select>
@@ -347,11 +357,61 @@ function Editor({
           )}
         </Field>
 
-        <Field label="Cover" htmlFor="cover" error={undefined}>
-          <CoverImageField
-            value={form.image}
-            onChange={(url) => set("image", url)}
-            error={errors.fields.image}
+        <Field
+          label="Series"
+          htmlFor="series"
+          error={errors.fields.series_id ?? errors.fields.series_position}
+        >
+          <div className="flex items-center gap-4">
+            <select
+              id="series"
+              value={form.series_id ?? ""}
+              onChange={(e) => {
+                const value = e.target.value ? Number(e.target.value) : null;
+                setForm((f) => ({
+                  ...f,
+                  series_id: value,
+                  series_position: value === null ? null : f.series_position,
+                }));
+              }}
+              className={selectClass}
+            >
+              <option value="">Not part of a series</option>
+              {series.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title} · {s.part_label}s
+                </option>
+              ))}
+            </select>
+            {form.series_id !== null && (
+              <label className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-muted-foreground">
+                {partLabel(series.find((s) => s.id === form.series_id)?.part_label ?? "part")}
+                <LineInput
+                  type="number"
+                  min={1}
+                  max={9999}
+                  value={form.series_position ?? ""}
+                  onChange={(e) =>
+                    set("series_position", e.target.value ? Number(e.target.value) : null)
+                  }
+                  aria-label="Part number"
+                  className="w-16"
+                />
+              </label>
+            )}
+          </div>
+          {series.length === 0 && (
+            <p className="mt-1 text-[12px] text-muted-foreground">
+              Create a series (part, chapter or episode) under Categories &amp; series in the post list.
+            </p>
+          )}
+        </Field>
+
+        <Field label="Media" htmlFor="media" error={undefined}>
+          <MediaListField
+            value={form.media}
+            onChange={(media) => set("media", media)}
+            error={errors.fields.media}
           />
         </Field>
 

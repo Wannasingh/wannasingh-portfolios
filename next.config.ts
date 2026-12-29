@@ -12,9 +12,11 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   `connect-src 'self'${isDev ? " ws: http://127.0.0.1:8080" : ""}`,
-  "media-src 'self'",
+  // Uploaded videos stream from /media; blob: previews a file picked in the editor.
+  "media-src 'self' blob:",
   "object-src 'none'",
-  "frame-src 'none'",
+  // PF-25: YouTube embeds only, from the privacy-enhanced (no cookie) host.
+  "frame-src https://www.youtube-nocookie.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

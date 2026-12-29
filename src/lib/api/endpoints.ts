@@ -15,8 +15,19 @@ import type {
   LoginRequest,
   Message,
   Notification,
-  FeaturedPost,
+  FeaturedPosts,
   Feed,
+  RepostItem,
+  RepostState,
+  Report,
+  ReportAction,
+  ReportRequest,
+  ReportStatus,
+  Reported,
+  Series,
+  SeriesRequest,
+  UserProfile,
+  ViewState,
   PostDetail,
   PostStatus,
   PostSummary,
@@ -75,7 +86,31 @@ export const blogApi = {
   posts: (query: PostQuery = {}, signal?: AbortSignal) =>
     api<Feed<PostSummary>>("/blog/posts", { query: { ...query }, signal }),
   featured: (signal?: AbortSignal) =>
-    api<FeaturedPost>("/blog/featured", { signal }),
+    api<FeaturedPosts>("/blog/featured", { signal }),
+  series: () => api<Series[]>("/blog/series"),
+  /** Counts one read per reader per day; returns the stored total. */
+  view: (slug: string) =>
+    api<ViewState>(`/blog/posts/${encodeURIComponent(slug)}/view`, {
+      method: "POST",
+    }),
+  repost: (slug: string) =>
+    api<RepostState>(`/blog/posts/${encodeURIComponent(slug)}/repost`, {
+      method: "POST",
+    }),
+  unrepost: (slug: string) =>
+    api<RepostState>(`/blog/posts/${encodeURIComponent(slug)}/repost`, {
+      method: "DELETE",
+    }),
+  reportPost: (slug: string, body: ReportRequest) =>
+    api<Reported>(`/blog/posts/${encodeURIComponent(slug)}/report`, {
+      method: "POST",
+      body,
+    }),
+  reportComment: (commentId: number, body: ReportRequest) =>
+    api<Reported>(`/blog/comments/${commentId}/report`, {
+      method: "POST",
+      body,
+    }),
   post: (slug: string) =>
     api<PostDetail>(`/blog/posts/${encodeURIComponent(slug)}`),
   like: (slug: string) =>
@@ -112,6 +147,16 @@ export const blogApi = {
     api<LikeState>(`/blog/comments/${commentId}/like`, { method: "DELETE" }),
 };
 
+export const userApi = {
+  profile: (username: string) =>
+    api<UserProfile>(`/users/${encodeURIComponent(username)}`),
+  reposts: (username: string, cursor?: string, signal?: AbortSignal) =>
+    api<Feed<RepostItem>>(`/users/${encodeURIComponent(username)}/reposts`, {
+      query: { cursor },
+      signal,
+    }),
+};
+
 export interface AdminPostQuery {
   status?: PostStatus;
   category?: number;
@@ -128,12 +173,35 @@ export const adminBlogApi = {
     api<AdminPost>(`/admin/blog/posts/${id}`, { method: "PUT", body }),
   deletePost: (id: number) =>
     api<void>(`/admin/blog/posts/${id}`, { method: "DELETE" }),
-  createCategory: (name: string) =>
-    api<Category>("/admin/blog/categories", { method: "POST", body: { name } }),
-  updateCategory: (id: number, name: string) =>
-    api<Category>(`/admin/blog/categories/${id}`, {
+  /** First id = first slide; posts left out leave the carousel. */
+  setFeatured: (postIds: number[]) =>
+    api<FeaturedPosts>("/admin/blog/featured", {
       method: "PUT",
-      body: { name },
+      body: { post_ids: postIds },
+    }),
+  createCategory: (name: string, parentId: number | null = null) =>
+    api<Category>("/admin/blog/categories", {
+      method: "POST",
+      body: { name, parent_id: parentId },
+    }),
+  updateCategory: (id: number, name: string, parentId: number | null = null) =>
+    api<void>(`/admin/blog/categories/${id}`, {
+      method: "PUT",
+      body: { name, parent_id: parentId },
+    }),
+  createSeries: (body: SeriesRequest) =>
+    api<{ id: number }>("/admin/blog/series", { method: "POST", body }),
+  updateSeries: (id: number, body: SeriesRequest) =>
+    api<void>(`/admin/blog/series/${id}`, { method: "PUT", body }),
+  deleteSeries: (id: number) =>
+    api<void>(`/admin/blog/series/${id}`, { method: "DELETE" }),
+  reports: (status: ReportStatus | "all" = "open") =>
+    api<Report[]>("/admin/blog/reports", { query: { status } }),
+  openReports: () => api<{ open: number }>("/admin/blog/reports/count"),
+  resolveReport: (id: number, action: ReportAction) =>
+    api<{ closed: number }>(`/admin/blog/reports/${id}`, {
+      method: "PUT",
+      body: { action },
     }),
   deleteCategory: (id: number) =>
     api<void>(`/admin/blog/categories/${id}`, { method: "DELETE" }),

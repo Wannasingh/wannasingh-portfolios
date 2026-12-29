@@ -11,7 +11,7 @@ use bytes::Bytes;
 use futures_util::TryStreamExt;
 use portfolio_application::media::{MediaStorage, StoredObject};
 use portfolio_application::InfraError;
-use portfolio_domain::media::{ImageKind, MediaKey};
+use portfolio_domain::media::{MediaKey, MediaKind};
 use reqwest::{header, StatusCode};
 use rusty_s3::actions::{DeleteObject, GetObject, HeadObject, PutObject};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
@@ -59,7 +59,9 @@ impl R2Storage {
             .map_err(|e| InfraError::new("r2 bucket", e))?;
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(60))
+            // No total limit: a video streams to slow readers for minutes. A stalled read
+            // still fails after 30 s.
+            .read_timeout(Duration::from_secs(30))
             .build()
             .map_err(infra("r2 http client"))?;
         Ok(Self {
@@ -88,6 +90,7 @@ impl R2Storage {
         let status = self
             .http
             .head(url)
+            .timeout(Duration::from_secs(10))
             .send()
             .await
             .map_err(infra("r2 probe"))?
@@ -104,12 +107,13 @@ impl R2Storage {
 
 #[async_trait]
 impl MediaStorage for R2Storage {
-    async fn put(&self, key: &MediaKey, kind: ImageKind, bytes: Bytes) -> Result<(), InfraError> {
+    async fn put(&self, key: &MediaKey, kind: MediaKind, bytes: Bytes) -> Result<(), InfraError> {
         let url =
             PutObject::new(&self.bucket, Some(&self.credentials), key.as_str()).sign(SIGN_FOR);
         let response = self
             .http
             .put(url)
+            .timeout(Duration::from_secs(600))
             .header(header::CONTENT_TYPE, kind.content_type())
             .header(header::CONTENT_LENGTH, bytes.len())
             .body(bytes)
@@ -125,10 +129,22 @@ impl MediaStorage for R2Storage {
         Ok(())
     }
 
-    async fn get(&self, key: &MediaKey) -> Result<Option<StoredObject>, InfraError> {
+    async fn get(
+        &self,
+        key: &MediaKey,
+        range: Option<&str>,
+    ) -> Result<Option<StoredObject>, InfraError> {
         let url =
             GetObject::new(&self.bucket, Some(&self.credentials), key.as_str()).sign(SIGN_FOR);
-        let response = self.http.get(url).send().await.map_err(infra("r2 get"))?;
+        let mut request = self.http.get(url.clone());
+        if let Some(range) = range {
+            request = request.header(header::RANGE, range);
+        }
+        let mut response = request.send().await.map_err(infra("r2 get"))?;
+        if response.status() == StatusCode::RANGE_NOT_SATISFIABLE {
+            // Past the end of the file: serve it whole instead.
+            response = self.http.get(url).send().await.map_err(infra("r2 get"))?;
+        }
         match response.status() {
             StatusCode::NOT_FOUND => return Ok(None),
             status if !status.is_success() => {
@@ -145,12 +161,18 @@ impl MediaStorage for R2Storage {
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
         let length = response.content_length();
+        let content_range = (response.status() == StatusCode::PARTIAL_CONTENT)
+            .then(|| response.headers().get(header::CONTENT_RANGE))
+            .flatten()
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         let body = response
             .bytes_stream()
             .map_err(|e| std::io::Error::other(e.without_url()));
         Ok(Some(StoredObject {
             length,
             etag,
+            content_range,
             body: Box::pin(body),
         }))
     }
@@ -161,6 +183,7 @@ impl MediaStorage for R2Storage {
         let response = self
             .http
             .delete(url)
+            .timeout(Duration::from_secs(15))
             .send()
             .await
             .map_err(infra("r2 delete"))?;

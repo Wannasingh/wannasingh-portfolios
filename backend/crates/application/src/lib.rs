@@ -7,6 +7,7 @@ pub mod auth;
 pub mod blog;
 pub mod error;
 pub mod media;
+pub mod moderation;
 pub mod ports;
 
 pub use error::{AppError, InfraError, OAuthFailure};

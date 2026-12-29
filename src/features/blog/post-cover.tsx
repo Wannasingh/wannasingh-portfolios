@@ -1,11 +1,11 @@
-import { resolveImageUrl } from "@/app/lib/storage-utils";
 import { categoryColor } from "@/features/blog/category-color";
+import { MediaStill } from "@/features/blog/post-media";
 import type { PostSummary } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 
 /**
- * A post's cover image, or — without one — a quiet panel tinted with the category colour
- * and its name, so the hero and feed keep their rhythm.
+ * A post's first gallery item, uncropped inside the frame (letterboxed when its shape
+ * differs), or — without media — a quiet panel tinted with the category colour.
  */
 export function PostCover({
   post,
@@ -15,15 +15,8 @@ export function PostCover({
   const color = categoryColor(post.category?.id);
   return (
     <div className={cn("relative overflow-hidden rounded-sm border border-border bg-muted", className)}>
-      {post.image ? (
-        // eslint-disable-next-line @next/next/no-img-element -- covers come from /media or any https host
-        <img
-          src={resolveImageUrl(post.image)}
-          alt=""
-          loading={priority ? "eager" : "lazy"}
-          decoding="async"
-          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-        />
+      {post.media[0] ? (
+        <MediaStill item={post.media[0]} priority={priority} />
       ) : (
         <div
           aria-hidden

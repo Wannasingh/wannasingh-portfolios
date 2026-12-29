@@ -5,6 +5,8 @@
 
 pub mod blog;
 pub mod media;
+pub mod moderation;
+pub mod post_media;
 pub mod user;
 pub mod validation;
 
