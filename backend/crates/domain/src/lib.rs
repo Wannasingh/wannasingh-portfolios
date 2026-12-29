@@ -6,5 +6,7 @@
 pub mod user;
 pub mod validation;
 
-pub use user::{Email, NewUser, Password, Role, User, UserId, Username};
+pub use user::{
+    parse_bio, parse_name, Email, NewUser, Password, ProfileUpdate, Role, User, UserId, Username,
+};
 pub use validation::FieldErrors;

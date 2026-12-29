@@ -1,13 +1,12 @@
-//! /api/v1/auth/* — register, login, logout, me, password.
+//! /api/v1/auth/* — register, login, logout, me, password, sign-in options.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use axum_extra::extract::CookieJar;
-use portfolio_application::auth::{Authenticated, ChangePasswordInput, RegisterInput};
+use portfolio_application::auth::{Account, Authenticated, ChangePasswordInput, RegisterInput};
 use portfolio_application::AppError;
-use portfolio_domain::User;
 use serde::{Deserialize, Serialize};
 
 use crate::error::ApiError;
@@ -25,10 +24,15 @@ pub struct CurrentUserBody {
     role: &'static str,
     profile_pic: Option<String>,
     bio: Option<String>,
+    /// False for accounts made with Google that never set a password.
+    has_password: bool,
+    /// Linked identity providers, e.g. `["google"]`.
+    providers: Vec<&'static str>,
 }
 
-impl From<User> for CurrentUserBody {
-    fn from(user: User) -> Self {
+impl From<Account> for CurrentUserBody {
+    fn from(account: Account) -> Self {
+        let user = account.user;
         Self {
             id: user.id.to_string(),
             username: user.username.as_str().to_owned(),
@@ -37,6 +41,8 @@ impl From<User> for CurrentUserBody {
             role: user.role.as_str(),
             profile_pic: user.profile_pic,
             bio: user.bio,
+            has_password: account.has_password,
+            providers: account.providers.iter().map(|p| p.as_str()).collect(),
         }
     }
 }
@@ -44,6 +50,14 @@ impl From<User> for CurrentUserBody {
 #[derive(Serialize)]
 pub struct UserEnvelope {
     user: CurrentUserBody,
+}
+
+impl UserEnvelope {
+    pub fn new(account: Account) -> Self {
+        Self {
+            user: account.into(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -62,22 +76,32 @@ pub struct LoginRequest {
 
 #[derive(Deserialize)]
 pub struct ChangePasswordRequest {
+    #[serde(default)]
     current_password: String,
     new_password: String,
 }
 
-fn signed_in(
+/// Which sign-in methods this environment offers.
+#[derive(Serialize)]
+pub struct AuthOptions {
+    password: bool,
+    google: bool,
+}
+
+pub fn signed_in(
     state: &AppState,
     jar: CookieJar,
     auth: Authenticated,
 ) -> (CookieJar, Json<UserEnvelope>) {
     let jar = state.cookies.set(jar, auth.token, auth.session.expires_at);
-    (
-        jar,
-        Json(UserEnvelope {
-            user: auth.user.into(),
-        }),
-    )
+    (jar, Json(UserEnvelope::new(auth.account)))
+}
+
+pub async fn options(State(state): State<AppState>) -> Json<AuthOptions> {
+    Json(AuthOptions {
+        password: true,
+        google: state.auth.google_enabled(),
+    })
 }
 
 pub async fn register(
@@ -116,8 +140,8 @@ pub async fn me(State(state): State<AppState>, jar: CookieJar) -> Response {
     let Some(token) = session::token(&jar).map(str::to_owned) else {
         return ApiError::unauthenticated().into_response();
     };
-    match state.auth.current_user(&token).await {
-        Ok(user) => Json(UserEnvelope { user: user.into() }).into_response(),
+    match state.auth.current_account(&token).await {
+        Ok(account) => Json(UserEnvelope::new(account)).into_response(),
         Err(AppError::Unauthenticated) => {
             (state.cookies.clear(jar), ApiError::unauthenticated()).into_response()
         }

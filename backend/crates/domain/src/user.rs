@@ -126,6 +126,41 @@ impl Username {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// A valid username derived from free text (an e-mail local part or a display name),
+    /// for accounts created through an identity provider.
+    pub fn suggest(seed: &str) -> Self {
+        let mut value: String = seed
+            .trim()
+            .to_lowercase()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        while value.contains("__") {
+            value = value.replace("__", "_");
+        }
+        let mut value = value.trim_matches('_').chars().take(24).collect::<String>();
+        if value.chars().count() < 3 {
+            value = format!("user_{value}").trim_end_matches('_').to_owned();
+        }
+        Self(value)
+    }
+
+    /// `base_<n>` kept within 30 characters, for retrying after a collision.
+    pub fn with_suffix(&self, n: u32) -> Self {
+        let suffix = format!("_{n}");
+        let keep = 30 - suffix.len();
+        Self(format!(
+            "{}{suffix}",
+            self.0.chars().take(keep).collect::<String>()
+        ))
+    }
 }
 
 /// A plaintext password that met the policy. Never logged, never serialised.
@@ -163,7 +198,7 @@ impl fmt::Debug for Password {
     }
 }
 
-fn parse_name(raw: &str) -> Result<String, String> {
+pub fn parse_name(raw: &str) -> Result<String, String> {
     let value = raw.trim();
     let len = value.chars().count();
     if len == 0 {
@@ -173,6 +208,42 @@ fn parse_name(raw: &str) -> Result<String, String> {
         return Err("Name must be at most 100 characters".into());
     }
     Ok(value.to_owned())
+}
+
+/// Optional free text shown on a profile.
+pub fn parse_bio(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(value) = raw.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Ok(None);
+    };
+    if value.chars().count() > 1000 {
+        return Err("Bio must be at most 1000 characters".into());
+    }
+    Ok(Some(value.to_owned()))
+}
+
+/// A validated edit of the public profile fields.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileUpdate {
+    pub name: String,
+    pub username: Username,
+    pub bio: Option<String>,
+}
+
+impl ProfileUpdate {
+    pub fn parse(name: &str, username: &str, bio: Option<&str>) -> Result<Self, FieldErrors> {
+        let mut errors = FieldErrors::new();
+        let name = errors.collect("name", parse_name(name));
+        let username = errors.collect("username", Username::parse(username));
+        let bio = errors.collect("bio", parse_bio(bio));
+        match (name, username, bio) {
+            (Some(name), Some(username), Some(bio)) if errors.is_empty() => Ok(Self {
+                name,
+                username,
+                bio,
+            }),
+            _ => Err(errors),
+        }
+    }
 }
 
 /// A registered account.
@@ -278,6 +349,38 @@ mod tests {
         };
         let fields: Vec<_> = errors.iter().map(|(f, _)| f).collect();
         assert_eq!(fields, ["email", "name", "password", "username"]);
+    }
+
+    #[test]
+    fn suggested_usernames_are_always_valid() {
+        for (seed, want) in [
+            ("Wanna.Singh+blog", "wanna_singh_blog"),
+            ("a", "user_a"),
+            ("", "user"),
+            ("ก้อง", "user"),
+            ("__x__y__", "x_y"),
+        ] {
+            let suggested = Username::suggest(seed);
+            assert_eq!(suggested.as_str(), want, "{seed}");
+            assert!(Username::parse(suggested.as_str()).is_ok(), "{seed}");
+        }
+        let long = Username::suggest(&"z".repeat(80)).with_suffix(1234);
+        assert!(Username::parse(long.as_str()).is_ok());
+        assert!(long.as_str().ends_with("_1234"));
+    }
+
+    #[test]
+    fn profile_update_rules() {
+        let ok = ProfileUpdate::parse(" Ann ", "Ann_1", Some("  ")).expect("valid");
+        assert_eq!(
+            (ok.name.as_str(), ok.username.as_str(), ok.bio),
+            ("Ann", "ann_1", None)
+        );
+        let err = ProfileUpdate::parse("", "a", Some(&"b".repeat(1001))).expect_err("invalid");
+        assert_eq!(
+            err.iter().map(|(f, _)| f).collect::<Vec<_>>(),
+            ["bio", "name", "username"]
+        );
     }
 
     #[test]

@@ -91,6 +91,11 @@ impl From<AppError> for ApiError {
                 "You are not allowed to do that",
             ),
             AppError::NotFound => Self::not_found(),
+            AppError::OAuth(failure) => Self::new(
+                StatusCode::BAD_REQUEST,
+                failure.code(),
+                "Sign-in with Google did not work",
+            ),
             AppError::Infra(e) => {
                 // Full detail goes to the log; the client gets a generic message.
                 tracing::error!(error = %e, "request failed");

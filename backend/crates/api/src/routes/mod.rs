@@ -1,5 +1,7 @@
 mod auth;
+mod google;
 mod health;
+mod profile;
 
 use std::time::Duration;
 
@@ -25,6 +27,10 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/logout", post(auth::logout))
         .route("/auth/me", get(auth::me))
         .route("/auth/password", put(auth::change_password))
+        .route("/auth/options", get(auth::options))
+        .route("/auth/google/start", get(google::start))
+        .route("/auth/google/callback", get(google::callback))
+        .route("/me/profile", put(profile::update))
         .fallback(|| async { ApiError::not_found() });
 
     Router::new()

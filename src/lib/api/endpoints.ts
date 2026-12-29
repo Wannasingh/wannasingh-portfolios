@@ -1,8 +1,9 @@
 // PF-19: one function per /api/v1 endpoint. Pages never build URLs themselves.
 
-import { api } from "./client";
+import { API_BASE, api } from "./client";
 import type {
   AdminPost,
+  AuthOptions,
   Category,
   ChangePasswordRequest,
   Comment,
@@ -25,13 +26,19 @@ import type {
 } from "./types";
 
 export const authApi = {
-  me: (signal?: AbortSignal) => api<{ user: CurrentUser }>("/auth/me", { signal }),
-  login: (body: LoginRequest) => api<{ user: CurrentUser }>("/auth/login", { method: "POST", body }),
+  me: (signal?: AbortSignal) =>
+    api<{ user: CurrentUser }>("/auth/me", { signal }),
+  login: (body: LoginRequest) =>
+    api<{ user: CurrentUser }>("/auth/login", { method: "POST", body }),
   register: (body: RegisterRequest) =>
     api<{ user: CurrentUser }>("/auth/register", { method: "POST", body }),
   logout: () => api<void>("/auth/logout", { method: "POST" }),
   changePassword: (body: ChangePasswordRequest) =>
     api<void>("/auth/password", { method: "PUT", body }),
+  options: () => api<AuthOptions>("/auth/options"),
+  /** A full-page navigation, not a fetch: the backend redirects to Google and back. */
+  googleStartUrl: (next = "/account") =>
+    `${API_BASE}/auth/google/start?next=${encodeURIComponent(next)}`,
 };
 
 export const profileApi = {
@@ -40,9 +47,13 @@ export const profileApi = {
   uploadAvatar: (file: File) => {
     const form = new FormData();
     form.append("file", file);
-    return api<{ user: CurrentUser }>("/me/avatar", { method: "POST", body: form });
+    return api<{ user: CurrentUser }>("/me/avatar", {
+      method: "POST",
+      body: form,
+    });
   },
-  get: (userId: string) => api<PublicProfile>(`/users/${encodeURIComponent(userId)}`),
+  get: (userId: string) =>
+    api<PublicProfile>(`/users/${encodeURIComponent(userId)}`),
   primaryAuthor: () => api<PublicProfile>("/authors/primary"),
 };
 
@@ -58,11 +69,16 @@ export const blogApi = {
   posts: (query: PostQuery = {}, signal?: AbortSignal) =>
     api<Page<PostSummary>>("/blog/posts", { query: { ...query }, signal }),
   post: (id: number) => api<PostDetail>(`/blog/posts/${id}`),
-  like: (id: number) => api<LikeState>(`/blog/posts/${id}/like`, { method: "POST" }),
-  unlike: (id: number) => api<LikeState>(`/blog/posts/${id}/like`, { method: "DELETE" }),
+  like: (id: number) =>
+    api<LikeState>(`/blog/posts/${id}/like`, { method: "POST" }),
+  unlike: (id: number) =>
+    api<LikeState>(`/blog/posts/${id}/like`, { method: "DELETE" }),
   comments: (id: number) => api<Comment[]>(`/blog/posts/${id}/comments`),
   addComment: (id: number, text: string) =>
-    api<Comment>(`/blog/posts/${id}/comments`, { method: "POST", body: { text } }),
+    api<Comment>(`/blog/posts/${id}/comments`, {
+      method: "POST",
+      body: { text },
+    }),
 };
 
 export interface AdminPostQuery {
@@ -79,12 +95,17 @@ export const adminBlogApi = {
     api<AdminPost>("/admin/blog/posts", { method: "POST", body }),
   updatePost: (id: number, body: UpsertPostRequest) =>
     api<AdminPost>(`/admin/blog/posts/${id}`, { method: "PUT", body }),
-  deletePost: (id: number) => api<void>(`/admin/blog/posts/${id}`, { method: "DELETE" }),
+  deletePost: (id: number) =>
+    api<void>(`/admin/blog/posts/${id}`, { method: "DELETE" }),
   createCategory: (name: string) =>
     api<Category>("/admin/blog/categories", { method: "POST", body: { name } }),
   updateCategory: (id: number, name: string) =>
-    api<Category>(`/admin/blog/categories/${id}`, { method: "PUT", body: { name } }),
-  deleteCategory: (id: number) => api<void>(`/admin/blog/categories/${id}`, { method: "DELETE" }),
+    api<Category>(`/admin/blog/categories/${id}`, {
+      method: "PUT",
+      body: { name },
+    }),
+  deleteCategory: (id: number) =>
+    api<void>(`/admin/blog/categories/${id}`, { method: "DELETE" }),
   upload: (file: File, folder: "blog" | "avatars" | "projects") => {
     const form = new FormData();
     form.append("file", file);
@@ -96,14 +117,20 @@ export const adminBlogApi = {
 export const notificationApi = {
   list: () => api<Notification[]>("/admin/notifications"),
   unreadCount: () => api<Count>("/admin/notifications/unread-count"),
-  markRead: (id: number) => api<void>(`/admin/notifications/${id}/read`, { method: "PUT" }),
-  markAllRead: () => api<void>("/admin/notifications/read-all", { method: "PUT" }),
+  markRead: (id: number) =>
+    api<void>(`/admin/notifications/${id}/read`, { method: "PUT" }),
+  markAllRead: () =>
+    api<void>("/admin/notifications/read-all", { method: "PUT" }),
 };
 
 export const messageApi = {
   conversations: () => api<Conversation[]>("/messages/conversations"),
-  thread: (userId: string) => api<Message[]>(`/messages/${encodeURIComponent(userId)}`),
+  thread: (userId: string) =>
+    api<Message[]>(`/messages/${encodeURIComponent(userId)}`),
   send: (receiverId: string, message: string) =>
-    api<Message>("/messages", { method: "POST", body: { receiver_id: receiverId, message } }),
+    api<Message>("/messages", {
+      method: "POST",
+      body: { receiver_id: receiverId, message },
+    }),
   unreadCount: () => api<Count>("/messages/unread-count"),
 };

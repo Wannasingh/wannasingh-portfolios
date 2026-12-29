@@ -4,6 +4,11 @@
 use std::net::SocketAddr;
 use std::time::Duration;
 
+use crate::google::GoogleConfig;
+
+/// Path of the Google redirect URI under `PUBLIC_BASE_URL`.
+pub const GOOGLE_CALLBACK_PATH: &str = "/api/v1/auth/google/callback";
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("{0} is required")]
@@ -24,6 +29,10 @@ pub struct Config {
     /// Send the session cookie with `Secure` (default on; browsers allow it on http://localhost).
     pub cookie_secure: bool,
     pub db_max_connections: u32,
+    /// Origin the browser uses (`https://wannasingh.dev`); redirects are built from it.
+    pub public_base_url: String,
+    /// "Continue with Google"; `None` when GOOGLE_CLIENT_ID/SECRET are not set.
+    pub google: Option<GoogleConfig>,
 }
 
 impl std::fmt::Debug for Config {
@@ -36,6 +45,8 @@ impl std::fmt::Debug for Config {
             .field("session_ttl", &self.session_ttl)
             .field("cookie_secure", &self.cookie_secure)
             .field("db_max_connections", &self.db_max_connections)
+            .field("public_base_url", &self.public_base_url)
+            .field("google", &self.google)
             .finish()
     }
 }
@@ -84,7 +95,33 @@ impl Config {
             }
         };
 
+        let public_base_url = read("PUBLIC_BASE_URL")
+            .unwrap_or_else(|| "http://localhost:3000".into())
+            .trim_end_matches('/')
+            .to_owned();
+        if !(public_base_url.starts_with("https://")
+            || public_base_url.starts_with("http://localhost"))
+        {
+            return Err(ConfigError::Invalid {
+                name: "PUBLIC_BASE_URL",
+                reason: "must be https://… (http only for localhost)".into(),
+            });
+        }
+
+        let google = match (read("GOOGLE_CLIENT_ID"), read("GOOGLE_CLIENT_SECRET")) {
+            (None, None) => None,
+            (Some(client_id), Some(client_secret)) => Some(GoogleConfig {
+                client_id,
+                client_secret,
+                redirect_uri: format!("{public_base_url}{GOOGLE_CALLBACK_PATH}"),
+            }),
+            (Some(_), None) => return Err(ConfigError::Missing("GOOGLE_CLIENT_SECRET")),
+            (None, Some(_)) => return Err(ConfigError::Missing("GOOGLE_CLIENT_ID")),
+        };
+
         Ok(Self {
+            public_base_url,
+            google,
             database_url: required("MARIADB_URL")?,
             replica_url: read("MARIADB_REPLICA_URL"),
             jwt_secret,
@@ -155,6 +192,41 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn google_is_optional_but_needs_both_values() {
+        let base = [
+            ("MARIADB_URL", "mariadb://u:p@h/db"),
+            ("JWT_SECRET", SECRET),
+        ];
+        let cfg = Config::from_lookup(lookup(&base)).expect("valid");
+        assert!(cfg.google.is_none());
+        assert_eq!(cfg.public_base_url, "http://localhost:3000");
+
+        let mut with_google = base.to_vec();
+        with_google.extend([
+            ("GOOGLE_CLIENT_ID", "id"),
+            ("GOOGLE_CLIENT_SECRET", "secret"),
+            ("PUBLIC_BASE_URL", "https://staging.wannasingh.dev/"),
+        ]);
+        let cfg = Config::from_lookup(lookup(&with_google)).expect("valid");
+        let google = cfg.google.expect("google");
+        assert_eq!(
+            google.redirect_uri,
+            "https://staging.wannasingh.dev/api/v1/auth/google/callback"
+        );
+
+        let mut half = base.to_vec();
+        half.push(("GOOGLE_CLIENT_ID", "id"));
+        assert!(matches!(
+            Config::from_lookup(lookup(&half)),
+            Err(ConfigError::Missing("GOOGLE_CLIENT_SECRET"))
+        ));
+
+        let mut insecure = base.to_vec();
+        insecure.push(("PUBLIC_BASE_URL", "http://wannasingh.dev"));
+        assert!(Config::from_lookup(lookup(&insecure)).is_err());
     }
 
     #[test]

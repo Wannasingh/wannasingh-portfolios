@@ -21,6 +21,33 @@ impl InfraError {
     }
 }
 
+/// Why signing in through an identity provider did not work. Shown to the user as a short code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OAuthFailure {
+    /// The provider is not configured in this environment.
+    NotConfigured,
+    /// State/PKCE missing or mismatched: the flow was not started here, or the cookie expired.
+    InvalidState,
+    /// The provider refused the code, or the user cancelled.
+    Rejected,
+    /// The provider has not verified this e-mail address.
+    UnverifiedEmail,
+    /// The provider account is already linked to another user.
+    AlreadyLinked,
+}
+
+impl OAuthFailure {
+    pub fn code(self) -> &'static str {
+        match self {
+            OAuthFailure::NotConfigured => "oauth_not_configured",
+            OAuthFailure::InvalidState => "oauth_state",
+            OAuthFailure::Rejected => "oauth_rejected",
+            OAuthFailure::UnverifiedEmail => "oauth_unverified_email",
+            OAuthFailure::AlreadyLinked => "oauth_already_linked",
+        }
+    }
+}
+
 /// Every outcome a use case can report to its caller.
 #[derive(Debug, thiserror::Error)]
 pub enum AppError {
@@ -36,6 +63,8 @@ pub enum AppError {
     Forbidden,
     #[error("not found")]
     NotFound,
+    #[error("sign-in with provider failed: {0:?}")]
+    OAuth(OAuthFailure),
     #[error(transparent)]
     Infra(#[from] InfraError),
 }

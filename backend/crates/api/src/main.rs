@@ -8,7 +8,9 @@ use portfolio_api::session::CookieSettings;
 use portfolio_api::{router, AppState};
 use portfolio_application::auth::AuthService;
 use portfolio_application::ports::SystemClock;
-use portfolio_infrastructure::{Argon2Hasher, Config, Database, JwtTokens, MariaDbUserRepository};
+use portfolio_infrastructure::{
+    Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbUserRepository,
+};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -32,18 +34,20 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         config.replica_url.as_deref(),
         config.db_max_connections,
     )?;
-    let auth = AuthService::new(
+    let mut auth = AuthService::new(
         Arc::new(MariaDbUserRepository::new(db.clone())),
         Arc::new(Argon2Hasher::new()?),
         Arc::new(JwtTokens::new(&config.jwt_secret, config.session_ttl)),
         Arc::new(SystemClock),
     );
+    if let Some(google) = config.google.clone() {
+        auth = auth.with_google(Arc::new(GoogleOAuth::new(google)?));
+        tracing::info!("sign-in with Google enabled");
+    }
     let state = AppState {
         auth,
         health: Arc::new(db.clone()),
-        cookies: CookieSettings {
-            secure: config.cookie_secure,
-        },
+        cookies: CookieSettings::new(config.cookie_secure, &config.jwt_secret),
     };
 
     report_database(&db).await;

@@ -1,19 +1,33 @@
-//! Authentication use cases: register, log in, current user, change password.
+//! Account use cases: register, log in (password or identity provider), current
+//! account, change password, edit profile.
 
 use std::sync::Arc;
 
-use portfolio_domain::{Email, FieldErrors, NewUser, Password, User, UserId};
-
-use crate::error::AppError;
-use crate::ports::{
-    Clock, InsertUserError, PasswordCheck, PasswordHasher, Session, TokenService, UniqueField,
-    UserRepository,
+use portfolio_domain::{
+    Email, FieldErrors, NewUser, Password, ProfileUpdate, Role, User, UserId, Username,
 };
+
+use crate::error::{AppError, OAuthFailure};
+use crate::ports::{
+    Clock, InsertUserError, LinkIdentityError, OAuthError, OAuthProfile, OAuthProvider, OAuthStart,
+    PasswordCheck, PasswordHasher, Provider, Session, TokenService, UniqueField, UserRepository,
+};
+
+/// How many numbered usernames to try when the suggested one is taken.
+const USERNAME_ATTEMPTS: u32 = 20;
+
+/// An account as its owner sees it.
+#[derive(Debug, Clone)]
+pub struct Account {
+    pub user: User,
+    pub has_password: bool,
+    pub providers: Vec<Provider>,
+}
 
 /// A signed-in result: the account plus the session token to hand to the client.
 #[derive(Debug, Clone)]
 pub struct Authenticated {
-    pub user: User,
+    pub account: Account,
     pub token: String,
     pub session: Session,
 }
@@ -26,6 +40,7 @@ pub struct RegisterInput<'a> {
 }
 
 pub struct ChangePasswordInput<'a> {
+    /// Ignored (may be empty) when the account has no password yet.
     pub current_password: &'a str,
     pub new_password: &'a str,
 }
@@ -36,6 +51,7 @@ pub struct AuthService {
     hasher: Arc<dyn PasswordHasher>,
     tokens: Arc<dyn TokenService>,
     clock: Arc<dyn Clock>,
+    google: Option<Arc<dyn OAuthProvider>>,
 }
 
 impl AuthService {
@@ -50,8 +66,21 @@ impl AuthService {
             hasher,
             tokens,
             clock,
+            google: None,
         }
     }
+
+    /// Enable "Continue with Google".
+    pub fn with_google(mut self, google: Arc<dyn OAuthProvider>) -> Self {
+        self.google = Some(google);
+        self
+    }
+
+    pub fn google_enabled(&self) -> bool {
+        self.google.is_some()
+    }
+
+    // ---- password accounts -------------------------------------------------------------
 
     pub async fn register(&self, input: RegisterInput<'_>) -> Result<Authenticated, AppError> {
         let new_user = NewUser::parse(input.name, input.username, input.email, input.password)
@@ -59,25 +88,18 @@ impl AuthService {
         let (user, password) = new_user.into_user(UserId::new(), self.clock.now());
         let hash = self.hasher.hash(password.expose()).await?;
 
-        match self.users.insert(&user, &hash).await {
+        match self.users.insert(&user, Some(&hash)).await {
             Ok(()) => {}
-            Err(InsertUserError::Duplicate(UniqueField::Email)) => {
-                return Err(AppError::Conflict(FieldErrors::single(
-                    "email",
-                    "An account with this email already exists",
-                )));
-            }
-            Err(InsertUserError::Duplicate(UniqueField::Username)) => {
-                return Err(AppError::Conflict(FieldErrors::single(
-                    "username",
-                    "This username is taken",
-                )));
-            }
+            Err(InsertUserError::Duplicate(field)) => return Err(duplicate(field)),
             Err(InsertUserError::Infra(e)) => return Err(e.into()),
         }
 
         tracing::info!(user_id = %user.id, "account registered");
-        self.authenticated(user)
+        self.authenticated(Account {
+            user,
+            has_password: true,
+            providers: Vec::new(),
+        })
     }
 
     pub async fn login(&self, email: &str, password: &str) -> Result<Authenticated, AppError> {
@@ -91,35 +113,35 @@ impl AuthService {
             self.hasher.verify_dummy(password).await;
             return Err(AppError::InvalidCredentials);
         };
+        // An account made with Google has no password to match.
+        let Some(stored) = credentials.password_hash.as_deref() else {
+            self.hasher.verify_dummy(password).await;
+            return Err(AppError::InvalidCredentials);
+        };
 
-        match self
-            .hasher
-            .verify(password, &credentials.password_hash)
-            .await?
-        {
+        match self.hasher.verify(password, stored).await? {
             PasswordCheck::Invalid => Err(AppError::InvalidCredentials),
             PasswordCheck::Valid { needs_rehash } => {
                 if needs_rehash {
                     self.upgrade_hash(credentials.user.id, password).await;
                 }
-                self.authenticated(credentials.user)
+                let account = self.account_for(credentials.user, true).await?;
+                self.authenticated(account)
             }
         }
     }
 
     /// The account behind a session token, if the token is valid and the account still exists.
-    pub async fn current_user(&self, token: &str) -> Result<User, AppError> {
+    pub async fn current_account(&self, token: &str) -> Result<Account, AppError> {
         let session = self.tokens.verify(token).ok_or(AppError::Unauthenticated)?;
-        self.users
-            .find_by_id(session.user_id)
-            .await?
-            .ok_or(AppError::Unauthenticated)
+        self.account(session.user_id).await
     }
 
     pub fn session(&self, token: &str) -> Option<Session> {
         self.tokens.verify(token)
     }
 
+    /// Change the password, or set the first one on an account made with Google.
     pub async fn change_password(
         &self,
         user_id: UserId,
@@ -127,12 +149,6 @@ impl AuthService {
     ) -> Result<(), AppError> {
         let new_password = Password::parse(input.new_password)
             .map_err(|m| AppError::Validation(FieldErrors::single("new_password", m)))?;
-        if input.current_password == new_password.expose() {
-            return Err(AppError::Validation(FieldErrors::single(
-                "new_password",
-                "Choose a password different from the current one",
-            )));
-        }
 
         let credentials = self
             .users
@@ -140,28 +156,221 @@ impl AuthService {
             .await?
             .ok_or(AppError::Unauthenticated)?;
 
-        if self
-            .hasher
-            .verify(input.current_password, &credentials.password_hash)
-            .await?
-            == PasswordCheck::Invalid
-        {
-            return Err(AppError::Validation(FieldErrors::single(
-                "current_password",
-                "Current password is incorrect",
-            )));
+        if let Some(stored) = credentials.password_hash.as_deref() {
+            if input.current_password == new_password.expose() {
+                return Err(AppError::Validation(FieldErrors::single(
+                    "new_password",
+                    "Choose a password different from the current one",
+                )));
+            }
+            if self.hasher.verify(input.current_password, stored).await? == PasswordCheck::Invalid {
+                return Err(AppError::Validation(FieldErrors::single(
+                    "current_password",
+                    "Current password is incorrect",
+                )));
+            }
         }
 
         let hash = self.hasher.hash(new_password.expose()).await?;
         self.users.update_password_hash(user_id, &hash).await?;
-        tracing::info!(user_id = %user_id, "password changed");
+        tracing::info!(user_id = %user_id, first = credentials.password_hash.is_none(), "password set");
         Ok(())
     }
 
-    fn authenticated(&self, user: User) -> Result<Authenticated, AppError> {
-        let (token, session) = self.tokens.issue(&user)?;
-        Ok(Authenticated {
+    pub async fn update_profile(
+        &self,
+        user_id: UserId,
+        name: &str,
+        username: &str,
+        bio: Option<&str>,
+    ) -> Result<Account, AppError> {
+        let update = ProfileUpdate::parse(name, username, bio).map_err(AppError::Validation)?;
+        match self.users.update_profile(user_id, &update).await {
+            Ok(()) => self.account(user_id).await,
+            Err(InsertUserError::Duplicate(field)) => Err(duplicate(field)),
+            Err(InsertUserError::Infra(e)) => Err(e.into()),
+        }
+    }
+
+    // ---- identity providers ------------------------------------------------------------
+
+    /// Begin "Continue with Google": the URL to redirect to plus the state/PKCE to keep.
+    pub fn google_start(&self) -> Result<OAuthStart, AppError> {
+        let google = self
+            .google
+            .as_ref()
+            .ok_or(AppError::OAuth(OAuthFailure::NotConfigured))?;
+        Ok(google.start()?)
+    }
+
+    /// Finish "Continue with Google". With `signed_in`, link Google to that account;
+    /// otherwise sign in the linked account, link by verified e-mail, or create one.
+    pub async fn google_finish(
+        &self,
+        code: &str,
+        pkce_verifier: &str,
+        signed_in: Option<UserId>,
+    ) -> Result<Authenticated, AppError> {
+        let google = self
+            .google
+            .as_ref()
+            .ok_or(AppError::OAuth(OAuthFailure::NotConfigured))?;
+        let profile = match google.finish(code, pkce_verifier).await {
+            Ok(profile) => profile,
+            Err(OAuthError::Rejected(reason)) => {
+                tracing::warn!(%reason, "google rejected the authorization code");
+                return Err(AppError::OAuth(OAuthFailure::Rejected));
+            }
+            Err(OAuthError::Infra(e)) => return Err(e.into()),
+        };
+        self.sign_in_with(google.provider(), profile, signed_in)
+            .await
+    }
+
+    async fn sign_in_with(
+        &self,
+        provider: Provider,
+        profile: OAuthProfile,
+        signed_in: Option<UserId>,
+    ) -> Result<Authenticated, AppError> {
+        let linked = self
+            .users
+            .find_by_identity(provider, &profile.subject)
+            .await?;
+
+        // Linking from the account page.
+        if let Some(user_id) = signed_in {
+            match linked {
+                Some(user) if user.id == user_id => {}
+                Some(_) => return Err(AppError::OAuth(OAuthFailure::AlreadyLinked)),
+                None => self.link(user_id, provider, &profile).await?,
+            }
+            let account = self.account(user_id).await?;
+            return self.authenticated(account);
+        }
+
+        // Returning user.
+        if let Some(user) = linked {
+            if let Err(e) = self.users.touch_identity(provider, &profile.subject).await {
+                tracing::warn!(error = %e, "could not record identity login");
+            }
+            tracing::info!(user_id = %user.id, provider = provider.as_str(), "signed in with provider");
+            let account = self.account(user.id).await?;
+            return self.authenticated(account);
+        }
+
+        // First time with this provider: only trust e-mails the provider has verified.
+        if !profile.email_verified {
+            return Err(AppError::OAuth(OAuthFailure::UnverifiedEmail));
+        }
+        let email = Email::parse(&profile.email)
+            .map_err(|_| AppError::OAuth(OAuthFailure::UnverifiedEmail))?;
+
+        let user_id = match self.users.find_credentials_by_email(email.as_str()).await? {
+            Some(existing) => existing.user.id,
+            None => self.create_from_profile(email, &profile).await?,
+        };
+        self.link(user_id, provider, &profile).await?;
+        tracing::info!(user_id = %user_id, provider = provider.as_str(), "identity linked");
+        let account = self.account(user_id).await?;
+        self.authenticated(account)
+    }
+
+    async fn link(
+        &self,
+        user_id: UserId,
+        provider: Provider,
+        profile: &OAuthProfile,
+    ) -> Result<(), AppError> {
+        match self
+            .users
+            .link_identity(user_id, provider, &profile.subject, &profile.email)
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(LinkIdentityError::AlreadyLinked) => {
+                Err(AppError::OAuth(OAuthFailure::AlreadyLinked))
+            }
+            Err(LinkIdentityError::Infra(e)) => Err(e.into()),
+        }
+    }
+
+    /// A password-less account from the provider profile, with a free username.
+    async fn create_from_profile(
+        &self,
+        email: Email,
+        profile: &OAuthProfile,
+    ) -> Result<UserId, AppError> {
+        let local_part = email.as_str().split('@').next().unwrap_or_default();
+        let base = Username::suggest(local_part);
+        let name = profile
+            .name
+            .as_deref()
+            .and_then(|n| portfolio_domain::parse_name(n).ok())
+            .unwrap_or_else(|| base.as_str().to_owned());
+        let picture = profile
+            .picture
+            .as_deref()
+            .filter(|p| p.starts_with("https://") && p.len() <= 1000)
+            .map(str::to_owned);
+
+        let mut user = User {
+            id: UserId::new(),
+            username: base.clone(),
+            email,
+            name,
+            role: Role::User,
+            profile_pic: picture,
+            bio: None,
+            created_at: self.clock.now(),
+        };
+        for attempt in 0..=USERNAME_ATTEMPTS {
+            if attempt > 0 {
+                user.username = base.with_suffix(attempt + 1);
+            }
+            match self.users.insert(&user, None).await {
+                Ok(()) => {
+                    tracing::info!(user_id = %user.id, "account created from identity provider");
+                    return Ok(user.id);
+                }
+                Err(InsertUserError::Duplicate(UniqueField::Username)) => continue,
+                Err(InsertUserError::Duplicate(UniqueField::Email)) => {
+                    return Err(duplicate(UniqueField::Email))
+                }
+                Err(InsertUserError::Infra(e)) => return Err(e.into()),
+            }
+        }
+        Err(AppError::Conflict(FieldErrors::single(
+            "username",
+            "Could not find a free username",
+        )))
+    }
+
+    // ---- helpers -----------------------------------------------------------------------
+
+    async fn account(&self, user_id: UserId) -> Result<Account, AppError> {
+        let credentials = self
+            .users
+            .find_credentials_by_id(user_id)
+            .await?
+            .ok_or(AppError::Unauthenticated)?;
+        let has_password = credentials.password_hash.is_some();
+        self.account_for(credentials.user, has_password).await
+    }
+
+    async fn account_for(&self, user: User, has_password: bool) -> Result<Account, AppError> {
+        let providers = self.users.providers_for(user.id).await?;
+        Ok(Account {
             user,
+            has_password,
+            providers,
+        })
+    }
+
+    fn authenticated(&self, account: Account) -> Result<Authenticated, AppError> {
+        let (token, session) = self.tokens.issue(&account.user)?;
+        Ok(Authenticated {
+            account,
             token,
             session,
         })
@@ -183,6 +392,18 @@ impl AuthService {
     }
 }
 
+fn duplicate(field: UniqueField) -> AppError {
+    match field {
+        UniqueField::Email => AppError::Conflict(FieldErrors::single(
+            "email",
+            "An account with this email already exists",
+        )),
+        UniqueField::Username => {
+            AppError::Conflict(FieldErrors::single("username", "This username is taken"))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -190,20 +411,28 @@ mod tests {
 
     use async_trait::async_trait;
     use chrono::{DateTime, Duration, TimeZone, Utc};
-    use portfolio_domain::Role;
 
     use super::*;
     use crate::error::InfraError;
     use crate::ports::UserCredentials;
 
     #[derive(Default)]
-    struct MemoryUsers(Mutex<HashMap<UserId, UserCredentials>>);
+    struct Store {
+        users: HashMap<UserId, UserCredentials>,
+        identities: HashMap<(&'static str, String), UserId>,
+    }
+
+    #[derive(Default)]
+    struct MemoryUsers(Mutex<Store>);
 
     impl MemoryUsers {
-        fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<UserId, UserCredentials>> {
+        fn lock(&self) -> std::sync::MutexGuard<'_, Store> {
             self.0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
+        fn count(&self) -> usize {
+            self.lock().users.len()
         }
     }
 
@@ -215,6 +444,7 @@ mod tests {
         ) -> Result<Option<UserCredentials>, InfraError> {
             Ok(self
                 .lock()
+                .users
                 .values()
                 .find(|c| c.user.email.as_str() == email)
                 .cloned())
@@ -223,24 +453,29 @@ mod tests {
             &self,
             id: UserId,
         ) -> Result<Option<UserCredentials>, InfraError> {
-            Ok(self.lock().get(&id).cloned())
+            Ok(self.lock().users.get(&id).cloned())
         }
-        async fn find_by_id(&self, id: UserId) -> Result<Option<User>, InfraError> {
-            Ok(self.lock().get(&id).map(|c| c.user.clone()))
-        }
-        async fn insert(&self, user: &User, password_hash: &str) -> Result<(), InsertUserError> {
-            let mut users = self.lock();
-            if users.values().any(|c| c.user.email == user.email) {
+        async fn insert(
+            &self,
+            user: &User,
+            password_hash: Option<&str>,
+        ) -> Result<(), InsertUserError> {
+            let mut store = self.lock();
+            if store.users.values().any(|c| c.user.email == user.email) {
                 return Err(InsertUserError::Duplicate(UniqueField::Email));
             }
-            if users.values().any(|c| c.user.username == user.username) {
+            if store
+                .users
+                .values()
+                .any(|c| c.user.username == user.username)
+            {
                 return Err(InsertUserError::Duplicate(UniqueField::Username));
             }
-            users.insert(
+            store.users.insert(
                 user.id,
                 UserCredentials {
                     user: user.clone(),
-                    password_hash: password_hash.to_owned(),
+                    password_hash: password_hash.map(str::to_owned),
                 },
             );
             Ok(())
@@ -250,10 +485,73 @@ mod tests {
             id: UserId,
             password_hash: &str,
         ) -> Result<(), InfraError> {
-            if let Some(c) = self.lock().get_mut(&id) {
-                c.password_hash = password_hash.to_owned();
+            if let Some(c) = self.lock().users.get_mut(&id) {
+                c.password_hash = Some(password_hash.to_owned());
             }
             Ok(())
+        }
+        async fn update_profile(
+            &self,
+            id: UserId,
+            profile: &ProfileUpdate,
+        ) -> Result<(), InsertUserError> {
+            let mut store = self.lock();
+            if store
+                .users
+                .values()
+                .any(|c| c.user.id != id && c.user.username == profile.username)
+            {
+                return Err(InsertUserError::Duplicate(UniqueField::Username));
+            }
+            if let Some(c) = store.users.get_mut(&id) {
+                c.user.name.clone_from(&profile.name);
+                c.user.username = profile.username.clone();
+                c.user.bio.clone_from(&profile.bio);
+            }
+            Ok(())
+        }
+        async fn find_by_identity(
+            &self,
+            provider: Provider,
+            subject: &str,
+        ) -> Result<Option<User>, InfraError> {
+            let store = self.lock();
+            Ok(store
+                .identities
+                .get(&(provider.as_str(), subject.to_owned()))
+                .and_then(|id| store.users.get(id))
+                .map(|c| c.user.clone()))
+        }
+        async fn link_identity(
+            &self,
+            user_id: UserId,
+            provider: Provider,
+            subject: &str,
+            _email: &str,
+        ) -> Result<(), LinkIdentityError> {
+            let mut store = self.lock();
+            let key = (provider.as_str(), subject.to_owned());
+            if store.identities.contains_key(&key) {
+                return Err(LinkIdentityError::AlreadyLinked);
+            }
+            store.identities.insert(key, user_id);
+            Ok(())
+        }
+        async fn touch_identity(
+            &self,
+            _provider: Provider,
+            _subject: &str,
+        ) -> Result<(), InfraError> {
+            Ok(())
+        }
+        async fn providers_for(&self, user_id: UserId) -> Result<Vec<Provider>, InfraError> {
+            let store = self.lock();
+            Ok(store
+                .identities
+                .iter()
+                .filter(|(_, id)| **id == user_id)
+                .filter_map(|((p, _), _)| Provider::parse(p))
+                .collect())
         }
     }
 
@@ -300,6 +598,36 @@ mod tests {
         }
     }
 
+    /// Accepts code "ok:<sub>:<email>:<verified>" with verifier "v".
+    struct FakeGoogle;
+
+    #[async_trait]
+    impl OAuthProvider for FakeGoogle {
+        fn provider(&self) -> Provider {
+            Provider::Google
+        }
+        fn start(&self) -> Result<OAuthStart, InfraError> {
+            Ok(OAuthStart {
+                authorize_url: "https://accounts.example/auth".into(),
+                state: "s".into(),
+                pkce_verifier: "v".into(),
+            })
+        }
+        async fn finish(&self, code: &str, verifier: &str) -> Result<OAuthProfile, OAuthError> {
+            let parts: Vec<&str> = code.split(':').collect();
+            match (parts.as_slice(), verifier) {
+                (["ok", sub, email, verified], "v") => Ok(OAuthProfile {
+                    subject: (*sub).into(),
+                    email: (*email).into(),
+                    email_verified: *verified == "true",
+                    name: Some("Google Person".into()),
+                    picture: Some("https://lh3.example/p.jpg".into()),
+                }),
+                _ => Err(OAuthError::Rejected("bad code".into())),
+            }
+        }
+    }
+
     struct FixedClock;
     impl Clock for FixedClock {
         fn now(&self) -> DateTime<Utc> {
@@ -320,7 +648,8 @@ mod tests {
             Arc::new(FakeHasher),
             Arc::new(FakeTokens),
             Arc::new(FixedClock),
-        );
+        )
+        .with_google(Arc::new(FakeGoogle));
         (service, users)
     }
 
@@ -337,14 +666,15 @@ mod tests {
     async fn register_then_login_and_resolve_session() {
         let (auth, _) = service();
         let registered = auth.register(ann()).await.expect("register");
-        assert_eq!(registered.user.email.as_str(), "ann@example.com");
+        assert_eq!(registered.account.user.email.as_str(), "ann@example.com");
+        assert!(registered.account.has_password);
 
         let logged_in = auth
             .login("ANN@example.com", "correct horse")
             .await
             .expect("login");
-        let me = auth.current_user(&logged_in.token).await.expect("me");
-        assert_eq!(me.id, registered.user.id);
+        let me = auth.current_account(&logged_in.token).await.expect("me");
+        assert_eq!(me.user.id, registered.account.user.id);
     }
 
     #[tokio::test]
@@ -383,7 +713,7 @@ mod tests {
     #[tokio::test]
     async fn legacy_hash_is_upgraded_on_login() {
         let (auth, users) = service();
-        let user = auth.register(ann()).await.expect("register").user;
+        let user = auth.register(ann()).await.expect("register").account.user;
         users
             .update_password_hash(user.id, "legacy:correct horse")
             .await
@@ -396,13 +726,13 @@ mod tests {
             .await
             .expect("read")
             .expect("exists");
-        assert_eq!(stored.password_hash, "new:correct horse");
+        assert_eq!(stored.password_hash.as_deref(), Some("new:correct horse"));
     }
 
     #[tokio::test]
     async fn change_password_checks_the_current_one() {
         let (auth, _) = service();
-        let user = auth.register(ann()).await.expect("register").user;
+        let user = auth.register(ann()).await.expect("register").account.user;
 
         let wrong = ChangePasswordInput {
             current_password: "nope",
@@ -431,8 +761,161 @@ mod tests {
     async fn invalid_token_is_unauthenticated() {
         let (auth, _) = service();
         assert!(matches!(
-            auth.current_user("garbage").await,
+            auth.current_account("garbage").await,
             Err(AppError::Unauthenticated)
+        ));
+    }
+
+    #[tokio::test]
+    async fn profile_update_and_username_conflict() {
+        let (auth, _) = service();
+        let ann = auth.register(ann()).await.expect("ann").account.user;
+        auth.register(RegisterInput {
+            name: "Bob",
+            username: "bob",
+            email: "bob@example.com",
+            password: "correct horse",
+        })
+        .await
+        .expect("bob");
+
+        let updated = auth
+            .update_profile(ann.id, "Ann B", "ann_b", Some("DBA"))
+            .await
+            .expect("update");
+        assert_eq!(updated.user.username.as_str(), "ann_b");
+        assert_eq!(updated.user.bio.as_deref(), Some("DBA"));
+
+        let err = auth
+            .update_profile(ann.id, "Ann", "bob", None)
+            .await
+            .expect_err("taken");
+        assert!(matches!(err, AppError::Conflict(_)));
+    }
+
+    #[tokio::test]
+    async fn google_creates_a_passwordless_account_then_signs_it_in() {
+        let (auth, users) = service();
+        let first = auth
+            .google_finish("ok:g-1:new.person@gmail.com:true", "v", None)
+            .await
+            .expect("create");
+        let account = &first.account;
+        assert!(!account.has_password);
+        assert_eq!(account.providers, [Provider::Google]);
+        assert_eq!(account.user.username.as_str(), "new_person");
+        assert_eq!(account.user.name, "Google Person");
+
+        // No password: password login fails; returning via Google finds the same account.
+        assert!(auth
+            .login("new.person@gmail.com", "anything at all")
+            .await
+            .is_err());
+        let again = auth
+            .google_finish("ok:g-1:new.person@gmail.com:true", "v", None)
+            .await
+            .expect("again");
+        assert_eq!(again.account.user.id, account.user.id);
+        assert_eq!(users.count(), 1);
+
+        // Setting a first password needs no current password.
+        let set = ChangePasswordInput {
+            current_password: "",
+            new_password: "first password",
+        };
+        auth.change_password(account.user.id, set)
+            .await
+            .expect("first password");
+        auth.login("new.person@gmail.com", "first password")
+            .await
+            .expect("now it works");
+    }
+
+    #[tokio::test]
+    async fn google_links_to_an_existing_account_by_verified_email() {
+        let (auth, users) = service();
+        let ann = auth.register(ann()).await.expect("ann").account.user;
+        let via_google = auth
+            .google_finish("ok:g-ann:ann@example.com:true", "v", None)
+            .await
+            .expect("link");
+        assert_eq!(via_google.account.user.id, ann.id);
+        assert!(via_google.account.has_password);
+        assert_eq!(users.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn google_refuses_unverified_email_bad_code_and_double_linking() {
+        let (auth, _) = service();
+        let err = auth
+            .google_finish("ok:g-2:x@example.com:false", "v", None)
+            .await
+            .expect_err("unverified");
+        assert!(matches!(
+            err,
+            AppError::OAuth(OAuthFailure::UnverifiedEmail)
+        ));
+
+        let err = auth
+            .google_finish("garbage", "v", None)
+            .await
+            .expect_err("rejected");
+        assert!(matches!(err, AppError::OAuth(OAuthFailure::Rejected)));
+
+        let ann = auth.register(ann()).await.expect("ann").account.user;
+        auth.google_finish("ok:g-3:someone@gmail.com:true", "v", None)
+            .await
+            .expect("someone");
+        let err = auth
+            .google_finish("ok:g-3:someone@gmail.com:true", "v", Some(ann.id))
+            .await
+            .expect_err("linked elsewhere");
+        assert!(matches!(err, AppError::OAuth(OAuthFailure::AlreadyLinked)));
+    }
+
+    #[tokio::test]
+    async fn google_links_to_the_signed_in_account_even_with_another_email() {
+        let (auth, users) = service();
+        let ann = auth.register(ann()).await.expect("ann").account.user;
+        let linked = auth
+            .google_finish("ok:g-4:ann.personal@gmail.com:true", "v", Some(ann.id))
+            .await
+            .expect("link");
+        assert_eq!(linked.account.user.id, ann.id);
+        assert_eq!(linked.account.providers, [Provider::Google]);
+        assert_eq!(users.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn colliding_usernames_get_a_number() {
+        let (auth, _) = service();
+        auth.register(RegisterInput {
+            username: "new_person",
+            email: "np@example.com",
+            ..ann()
+        })
+        .await
+        .expect("taken first");
+        let created = auth
+            .google_finish("ok:g-5:new.person@gmail.com:true", "v", None)
+            .await
+            .expect("create");
+        assert_eq!(created.account.user.username.as_str(), "new_person_2");
+    }
+
+    #[tokio::test]
+    async fn google_is_optional() {
+        let users = Arc::new(MemoryUsers::default());
+        let auth = AuthService::new(
+            users,
+            Arc::new(FakeHasher),
+            Arc::new(FakeTokens),
+            Arc::new(FixedClock),
+        );
+        assert!(!auth.google_enabled());
+        assert!(matches!(
+            auth.google_start(),
+            Err(AppError::OAuth(OAuthFailure::NotConfigured))
         ));
     }
 }

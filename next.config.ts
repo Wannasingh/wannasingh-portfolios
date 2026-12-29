@@ -47,6 +47,7 @@ const nextConfig: NextConfig = {
       { source: "/portfolio", destination: "/#work", permanent: false },
       { source: "/about", destination: "/#about", permanent: false },
       { source: "/hire-me", destination: "/#contact", permanent: false },
+      { source: "/account/password", destination: "/account#password", permanent: false },
     ];
   },
   async rewrites() {

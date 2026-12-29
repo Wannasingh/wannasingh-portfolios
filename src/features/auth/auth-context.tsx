@@ -3,10 +3,22 @@
 // PF-15: one session for the whole site (blog readers and admins).
 // The session is an HttpOnly cookie set by the Rust backend; the client only asks /auth/me.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import { authApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
-import type { CurrentUser, LoginRequest, RegisterRequest, Role } from "@/lib/api/types";
+import type {
+  CurrentUser,
+  LoginRequest,
+  RegisterRequest,
+  Role,
+} from "@/lib/api/types";
 
 type AuthStatus = "loading" | "authenticated" | "anonymous";
 
@@ -16,8 +28,9 @@ interface AuthContextValue {
   /** Set when /auth/me failed for a reason other than "not signed in". */
   backendError: ApiError | null;
   login: (body: LoginRequest) => Promise<CurrentUser>;
-  register: (body: RegisterRequest) => Promise<void>;
-  logout: () => Promise<void>;
+  register: (body: RegisterRequest) => Promise<CurrentUser>;
+  /** End the session, then load `next` fresh (no page guard races the redirect). */
+  logout: (next?: string) => Promise<void>;
   refresh: () => Promise<void>;
   setUser: (user: CurrentUser) => void;
   hasRole: (role: Role) => boolean;
@@ -25,7 +38,9 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: Readonly<{ children: React.ReactNode }>) {
+export function AuthProvider({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUserState] = useState<CurrentUser | null>(null);
   const [backendError, setBackendError] = useState<ApiError | null>(null);
@@ -39,7 +54,9 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
     } catch (err) {
       setUserState(null);
       setStatus("anonymous");
-      setBackendError(err instanceof ApiError && err.status !== 401 ? err : null);
+      setBackendError(
+        err instanceof ApiError && err.status !== 401 ? err : null,
+      );
     }
   }, []);
 
@@ -56,15 +73,18 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
   }, []);
 
   const register = useCallback(async (body: RegisterRequest) => {
-    await authApi.register(body);
+    const { user: me } = await authApi.register(body);
+    setUserState(me);
+    setStatus("authenticated");
+    setBackendError(null);
+    return me;
   }, []);
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (next = "/") => {
     try {
       await authApi.logout();
     } finally {
-      setUserState(null);
-      setStatus("anonymous");
+      window.location.assign(next);
     }
   }, []);
 
@@ -83,7 +103,8 @@ export function AuthProvider({ children }: Readonly<{ children: React.ReactNode 
       logout,
       refresh,
       setUser,
-      hasRole: (role) => user?.role === role || (role === "user" && user?.role === "admin"),
+      hasRole: (role) =>
+        user?.role === role || (role === "user" && user?.role === "admin"),
     }),
     [status, user, backendError, login, register, logout, refresh, setUser],
   );

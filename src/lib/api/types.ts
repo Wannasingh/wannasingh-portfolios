@@ -12,6 +12,18 @@ export interface CurrentUser {
   role: Role;
   profile_pic: string | null;
   bio: string | null;
+  /** False for accounts made with Google that never set a password. */
+  has_password: boolean;
+  /** Linked identity providers. */
+  providers: AuthProvider[];
+}
+
+export type AuthProvider = "google";
+
+/** Sign-in methods this environment offers. */
+export interface AuthOptions {
+  password: boolean;
+  google: boolean;
 }
 
 /** What anyone may see about an account. */
@@ -24,7 +36,10 @@ export interface PublicProfile {
   role: Role;
 }
 
-export type AuthorRef = Pick<PublicProfile, "id" | "name" | "username" | "profile_pic">;
+export type AuthorRef = Pick<
+  PublicProfile,
+  "id" | "name" | "username" | "profile_pic"
+>;
 
 export interface RegisterRequest {
   name: string;
@@ -39,6 +54,7 @@ export interface LoginRequest {
 }
 
 export interface ChangePasswordRequest {
+  /** Leave empty when the account has no password yet. */
   current_password: string;
   new_password: string;
 }

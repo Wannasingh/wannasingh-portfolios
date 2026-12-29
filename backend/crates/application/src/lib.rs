@@ -7,4 +7,4 @@ pub mod auth;
 pub mod error;
 pub mod ports;
 
-pub use error::{AppError, InfraError};
+pub use error::{AppError, InfraError, OAuthFailure};

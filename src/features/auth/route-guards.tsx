@@ -7,14 +7,18 @@ import type { Role } from "@/lib/api/types";
 import { LoadingState } from "@/components/ui/states";
 
 /** Renders children only for a signed-in account with `role` (admins pass "user" too). */
-export function RequireRole({ role, children }: Readonly<{ role: Role; children: React.ReactNode }>) {
+export function RequireRole({
+  role,
+  children,
+}: Readonly<{ role: Role; children: React.ReactNode }>) {
   const { status, hasRole } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const allowed = status === "authenticated" && hasRole(role);
 
   useEffect(() => {
-    if (status === "anonymous") router.replace(`/login?next=${encodeURIComponent(pathname ?? "/")}`);
+    if (status === "anonymous")
+      router.replace(`/login?next=${encodeURIComponent(pathname ?? "/")}`);
     else if (status === "authenticated" && !allowed) router.replace("/");
   }, [status, allowed, router, pathname]);
 
@@ -22,14 +26,17 @@ export function RequireRole({ role, children }: Readonly<{ role: Role; children:
   return <>{children}</>;
 }
 
-/** Login and sign-up pages: send signed-in visitors on. */
-export function GuestOnly({ children }: Readonly<{ children: React.ReactNode }>) {
+/** Login and sign-up pages: send signed-in visitors on to `next`. */
+export function GuestOnly({
+  next = "/account",
+  children,
+}: Readonly<{ next?: string; children: React.ReactNode }>) {
   const { status } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (status === "authenticated") router.replace("/blog");
-  }, [status, router]);
+    if (status === "authenticated") router.replace(next);
+  }, [status, router, next]);
 
   if (status === "loading") return <LoadingState />;
   return <>{children}</>;
