@@ -1,11 +1,12 @@
 "use client";
 
+import { formatShortDate } from "@/lib/format";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { dbAdmin } from '@/app/lib/admin-client';
 import { db, Project } from '@/app/lib/api-client';
-import { resolveImageUrl } from "@/app/lib/storage-utils";
+import { resolveImageUrl, uploadImage } from "@/app/lib/storage-utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -101,23 +102,8 @@ export default function AdminProjectsPage() {
       setUploading(true);
       
       try {
-        const fileExt = file.name.split('.').pop();
-        const fileName = `${crypto.randomUUID()}.${fileExt}`;
-        const filePath = `${fileName}`;
-
-        const { error: uploadError } = await db.storage
-            .from('portfolio-assets')
-            .upload(filePath, file);
-
-        if (uploadError) {
-             console.error("Upload error details:", uploadError);
-             throw uploadError;
-        }
-        
-        // Get Public URL
-        const { data: { publicUrl } } = db.storage
-            .from('portfolio-assets')
-            .getPublicUrl(filePath);
+        // The API stores the file in this environment's private bucket and returns /media/...
+        const publicUrl = await uploadImage(file, "projects");
 
         setCurrentProject(prev => ({ ...prev, image_path: publicUrl }));
         toast.success("Image uploaded successfully");
@@ -244,18 +230,18 @@ export default function AdminProjectsPage() {
                         <CardFooter className="border-t pt-4 text-xs text-muted-foreground flex justify-between">
                             <div className="flex gap-3">
                                 {project.demo_link && (
-                                    <a href={project.demo_link} target="_blank" className="flex items-center hover:text-primary">
+                                    <a href={project.demo_link} target="_blank" rel="noopener noreferrer" className="hit-area flex items-center hover:text-primary">
                                         <ExternalLink className="h-3 w-3 mr-1"/> Demo
                                     </a>
                                 )}
                                 {project.github_link && (
-                                    <a href={project.github_link} target="_blank" className="flex items-center hover:text-primary">
+                                    <a href={project.github_link} target="_blank" rel="noopener noreferrer" className="hit-area flex items-center hover:text-primary">
                                         <FaGithub className="h-3 w-3 mr-1"/> Code
                                     </a>
                                 )}
                             </div>
                             <div>
-                                {new Date(project.created_at).toLocaleDateString()}
+                                {formatShortDate(project.created_at)}
                             </div>
                         </CardFooter>
                     </Card>

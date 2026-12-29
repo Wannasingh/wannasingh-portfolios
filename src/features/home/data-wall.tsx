@@ -148,7 +148,7 @@ export function DataWall() {
       </div>
 
       {/* The wall escapes the reading column a little, like a gallery strip. */}
-      <div className="-mx-6 space-y-3 sm:-mx-24">
+      <div className="-mx-6 space-y-3 lg:-mx-24">
         <MarqueeRow engines={ROW_A} seconds={45} />
         <MarqueeRow engines={ROW_B} seconds={50} reverse />
       </div>

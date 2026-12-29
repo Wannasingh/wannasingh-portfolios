@@ -39,7 +39,7 @@ export function DescriptionList({
           <dd
             className={cn(
               "min-w-0",
-              variant === "compact" && "truncate text-foreground/90",
+              variant === "compact" && "overflow-x-clip text-ellipsis whitespace-nowrap text-foreground/90",
               variant === "ruled" && "border-t border-border py-2 font-mono text-[11px] uppercase tracking-wide text-foreground",
               variant === "prose" && "leading-relaxed text-muted-foreground",
             )}

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { useAsync } from "@/hooks/use-async";
 import { adminBlogApi, blogApi } from "@/lib/api/endpoints";
@@ -33,6 +33,7 @@ import { postHref } from "@/features/blog/category-color";
 import { CoverImageField } from "@/features/blog/admin/cover-image-field";
 import { MarkdownEditor } from "@/features/blog/admin/markdown-editor";
 import { cn } from "@/lib/utils";
+import { BackLink } from "@/components/ui/back-link";
 
 const EMPTY: UpsertPostRequest = {
   title: "",
@@ -70,12 +71,7 @@ export default function PostEditorPage({
 
   return (
     <PageColumn className="max-w-4xl">
-      <Link
-        href="/admin/blog"
-        className="mt-10 inline-flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> cd ../posts
-      </Link>
+      <BackLink href="/admin/blog">cd ../posts</BackLink>
       {loaded.status === "loading" && <LoadingState label="opening editor" />}
       {loaded.status === "error" && (
         <div className="pt-16">
@@ -229,7 +225,7 @@ function Editor({
             <Link
               href={postHref(post)}
               target="_blank"
-              className="ml-3 inline-flex items-center gap-1 hover:text-foreground"
+              className="hit-area ml-3 inline-flex items-center gap-1 hover:text-foreground"
             >
               view <ExternalLink className="h-3 w-3" />
             </Link>
@@ -294,7 +290,7 @@ function Editor({
               <button
                 type="button"
                 onClick={() => setNewCategory("")}
-                className="shrink-0 font-mono text-[11px] text-muted-foreground hover:text-foreground"
+                className="hit-area shrink-0 font-mono text-[11px] text-muted-foreground hover:text-foreground"
               >
                 + new
               </button>
@@ -380,7 +376,7 @@ function Editor({
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                className="text-muted-foreground hover:text-destructive"
+                className="hit-area text-muted-foreground hover:text-destructive"
               >
                 delete
               </button>
@@ -396,7 +392,7 @@ function Editor({
                 type="button"
                 disabled={busy}
                 onClick={() => save("draft")}
-                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                className="hit-area text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
                 unpublish
               </button>
@@ -413,7 +409,7 @@ function Editor({
                 type="button"
                 disabled={busy || (!dirty && Boolean(post))}
                 onClick={() => save("draft")}
-                className="text-muted-foreground hover:text-foreground disabled:opacity-50"
+                className="hit-area text-muted-foreground hover:text-foreground disabled:opacity-50"
               >
                 save draft
               </button>

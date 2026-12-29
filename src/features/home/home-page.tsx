@@ -61,7 +61,7 @@ export async function HomePage() {
                 <SectionRow cells={[post.title, post.category?.name ?? "Notes", formatShortDate(post.published_at)]} />
               </Link>
             ))}
-            <Link href="/blog" className="mt-4 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+            <Link href="/blog" className="hit-area mt-4 inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
               All posts <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           </>

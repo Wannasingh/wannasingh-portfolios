@@ -23,17 +23,7 @@ export default function AdminPage() {
             return;
         }
 
-        const { data } = await dbAdmin
-            .from('admin_emails')
-            .select('email')
-            .eq('email', user.email || '')
-            .single();
-
-        if (!data) {
-            router.push("/");
-            return;
-        }
-
+        // getUser only answers for accounts with the Admin role (PF-15).
         setUser(user);
         setLoading(false);
     }

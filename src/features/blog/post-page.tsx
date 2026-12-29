@@ -20,6 +20,7 @@ import { LikeButton } from "@/features/blog/like-button";
 import { PostMarkdown } from "@/features/blog/post-markdown";
 import { ReadingProgress } from "@/features/blog/reading-progress";
 import { ShareMenu } from "@/features/blog/share-menu";
+import { BackLink } from "@/components/ui/back-link";
 
 export default function PostPage({ slug }: Readonly<{ slug: string }>) {
   const { status } = useAuth();
@@ -31,12 +32,7 @@ export default function PostPage({ slug }: Readonly<{ slug: string }>) {
 
   return (
     <PageColumn>
-      <Link
-        href="/blog"
-        className="mt-10 inline-flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> cd ../blog
-      </Link>
+      <BackLink href="/blog">cd ../blog</BackLink>
       {post.status === "loading" && <LoadingState label="cat post.md" />}
       {post.status === "error" &&
         (post.error instanceof ApiError && post.error.status === 404 ? (
@@ -88,7 +84,7 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
             {hasRole("admin") && (
               <Link
                 href={`/admin/blog/${post.id}`}
-                className="normal-case tracking-normal hover:text-foreground"
+                className="hit-area normal-case tracking-normal hover:text-foreground"
               >
                 edit ↗
               </Link>
@@ -145,7 +141,7 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
           )}
           <a
             href="#comments"
-            className="inline-flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground hover:text-foreground"
+            className="hit-area inline-flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground hover:text-foreground"
           >
             <MessageSquare className="h-4 w-4" />{" "}
             <span className="tabular-nums">{commentCount}</span>

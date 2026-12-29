@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 type Mode = "view" | "edit" | "confirm-delete";
 
 const action =
-  "font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground";
+  "hit-area font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground";
 
 /** One comment: author line, text, and like / reply / edit / delete. */
 export function CommentItem({
@@ -87,7 +87,7 @@ export function CommentItem({
           <a
             href={`#${anchor}`}
             title={formatDate(comment.created_at, true)}
-            className="font-mono text-[11px] text-muted-foreground hover:text-foreground"
+            className="hit-area font-mono text-[11px] text-muted-foreground hover:text-foreground"
           >
             <time dateTime={comment.created_at}>
               {formatRelative(comment.created_at)}

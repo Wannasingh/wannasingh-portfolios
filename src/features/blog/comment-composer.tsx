@@ -114,7 +114,7 @@ export function CommentComposer({
           <button
             type="submit"
             disabled={disabled}
-            className="text-foreground underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
+            className="hit-area text-foreground underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline"
           >
             {busy ? "saving…" : submitLabel.toLowerCase()}
           </button>

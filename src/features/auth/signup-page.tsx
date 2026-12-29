@@ -152,7 +152,7 @@ export function SignupPage() {
 
           <p className="text-muted-foreground">
             Already have an account?{" "}
-            <TextLink href={loginHref}>Sign in</TextLink>
+            <TextLink className="hit-area" href={loginHref}>Sign in</TextLink>
           </p>
         </div>
       </PageColumn>

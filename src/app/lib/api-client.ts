@@ -239,28 +239,18 @@ export const db = {
           const folder = bucket === 'portfolio-assets' ? 'portfolio-assets' : 'projects';
           // Upload file via wrapper which handles client/server check
           const url = await uploadImage(file, folder);
-          return { data: { path: filePath, publicUrl: url }, error: null };
+          // The stored path is the `/media/...` URL itself (the API picks the key).
+          return { data: { path: url, publicUrl: url }, error: null };
         } catch (err: any) {
           return { data: null, error: err };
         }
       },
-      getPublicUrl: (filePath: string) => {
-        const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || 'https://media.wannasingh.dev';
-        const folder = bucket === 'portfolio-assets' ? 'portfolio-assets' : 'projects';
-        // Note: files uploaded in projects have custom paths, but portfolio-assets goes directly under its prefix.
-        // We match how getPublicUrl is expected to resolve based on the bucket/filePath.
-        return {
-          data: {
-            publicUrl: `${cdnUrl}/Pictures/${folder}/${filePath}`,
-          },
-        };
-      },
+      // Uploads return their full `/media/...` path, which is already the public URL.
+      getPublicUrl: (filePath: string) => ({ data: { publicUrl: filePath } }),
       remove: async (filePaths: string[]) => {
         try {
           for (const path of filePaths) {
-            const folder = bucket === 'portfolio-assets' ? 'portfolio-assets' : 'projects';
-            const cdnUrl = process.env.NEXT_PUBLIC_CDN_URL || 'https://media.wannasingh.dev';
-            await deleteImage(`${cdnUrl}/Pictures/${folder}/${path}`);
+            await deleteImage(path);
           }
           return { data: filePaths, error: null };
         } catch (err: any) {
@@ -274,13 +264,9 @@ export const db = {
       if (typeof window === 'undefined') {
         const { headers } = await import('next/headers');
         const reqHeaders = await headers();
-        const cookieHeader = reqHeaders.get('cookie') || '';
-        const match = cookieHeader.match(/session=([^;]+)/);
-        if (!match) return { data: { user: null }, error: null };
-        const { verifyJWT } = await import('./auth-utils');
-        const payload = verifyJWT(match[1]);
-        if (!payload) return { data: { user: null }, error: null };
-        return { data: { user: { email: payload.email } }, error: null };
+        const { adminFromCookieHeader } = await import('./admin-session');
+        const admin = await adminFromCookieHeader(reqHeaders.get('cookie') || '');
+        return { data: { user: admin ? { email: admin.email } : null }, error: null };
       } else {
         try {
           const res = await fetch('/api/auth/me');
@@ -309,6 +295,8 @@ export const db = {
     signOut: async () => {
       try {
         await fetch('/api/auth/logout', { method: 'POST' });
+        // Also end the site session (the legacy admin now runs on it).
+        await fetch('/api/v1/auth/logout', { method: 'POST' });
         return { error: null };
       } catch (err: any) {
         return { error: { message: err.message || 'Logout failed' } };

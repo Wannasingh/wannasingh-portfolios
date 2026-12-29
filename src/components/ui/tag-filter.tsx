@@ -17,7 +17,7 @@ export function TagFilter<T extends string | number>({
 }>) {
   const all: Array<{ value: T | null; label: string }> = [{ value: null, label: allLabel }, ...options];
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-x-1.5 gap-y-3">
       {all.map((option) => {
         const active = option.value === value;
         return (
@@ -28,7 +28,7 @@ export function TagFilter<T extends string | number>({
             onClick={() => onChange(option.value)}
             className={cn(
               badgeVariants({ variant: "tag" }),
-              "cursor-pointer transition-colors hover:text-foreground",
+              "hit-area cursor-pointer transition-colors hover:text-foreground",
               active && "border-foreground text-foreground",
             )}
           >

@@ -2,7 +2,12 @@
 
 function parse(iso: string | null | undefined): Date | null {
   if (!iso) return null;
-  const date = new Date(iso);
+  // MariaDB DATETIME text ("2026-12-29 11:25:34.038782") is UTC with no zone and
+  // microseconds; Date only parses ISO with milliseconds reliably.
+  const sql = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?$/.exec(iso);
+  const date = new Date(
+    sql ? `${sql[1]}T${sql[2]}${(sql[3] ?? "").slice(0, 4)}Z` : iso,
+  );
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

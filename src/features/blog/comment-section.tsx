@@ -109,7 +109,7 @@ export function CommentSection({
                 onClick={() => setOrder(o)}
                 aria-pressed={order === o}
                 className={cn(
-                  "transition-colors hover:text-foreground",
+                  "hit-area transition-colors hover:text-foreground",
                   order === o ? "text-foreground" : "text-muted-foreground",
                 )}
               >
@@ -135,11 +135,11 @@ export function CommentSection({
       ) : (
         status !== "loading" && (
           <p className="mb-8 rounded-sm border border-dashed border-border px-4 py-3 text-[12px] text-muted-foreground">
-            <TextLink href={`/login?next=${next}`} className="text-foreground">
+            <TextLink href={`/login?next=${next}`} className="hit-area text-foreground">
               Sign in
             </TextLink>{" "}
             or{" "}
-            <TextLink href={`/signup?next=${next}`} className="text-foreground">
+            <TextLink href={`/signup?next=${next}`} className="hit-area text-foreground">
               create an account
             </TextLink>{" "}
             to comment, reply and like.

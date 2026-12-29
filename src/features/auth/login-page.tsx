@@ -111,7 +111,7 @@ export function LoginPage() {
           </form>
 
           <p className="text-muted-foreground">
-            New here? <TextLink href={signupHref}>Create an account</TextLink>
+            New here? <TextLink className="hit-area" href={signupHref}>Create an account</TextLink>
           </p>
         </div>
       </PageColumn>

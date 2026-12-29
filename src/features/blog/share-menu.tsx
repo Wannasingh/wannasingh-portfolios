@@ -71,7 +71,7 @@ export function ShareMenu({
 
   return (
     <Popover>
-      <PopoverTrigger className="inline-flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground transition-colors hover:text-foreground">
+      <PopoverTrigger className="hit-area inline-flex items-center gap-1.5 font-mono text-[12px] text-muted-foreground transition-colors hover:text-foreground">
         <Share2 className="h-4 w-4" /> share
       </PopoverTrigger>
       <PopoverContent align="end" className="w-52 p-1.5">

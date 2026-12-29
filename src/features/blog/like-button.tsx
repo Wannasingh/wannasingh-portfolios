@@ -64,7 +64,7 @@ export function LikeButton({
       aria-pressed={state.liked_by_me}
       aria-label={state.liked_by_me ? `Remove ${label}` : label}
       className={cn(
-        "inline-flex items-center gap-1.5 font-mono transition-colors hover:text-foreground",
+        "hit-area inline-flex items-center gap-1.5 font-mono transition-colors hover:text-foreground",
         size === "sm" ? "text-[11px]" : "text-[12px]",
         state.liked_by_me
           ? "text-rose-500 hover:text-rose-400"

@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { executeDbQuery, QueryDescription } from '@/app/lib/db-executor';
-import { verifyJWT } from '@/app/lib/auth-utils';
+import { adminFromCookies } from '@/app/lib/admin-session';
 import { secureJsonResponse } from '@/app/lib/api-utils';
 
 export async function POST(req: NextRequest) {
@@ -17,18 +17,16 @@ export async function POST(req: NextRequest) {
     const requiresAuth = !isRead || ADMIN_ONLY_TABLES.includes(body.table);
 
     // Logged-in admins read from the primary so they never see replication lag after an edit.
-    const sessionCookie = req.cookies.get('session');
-    const isAuthenticated = !!sessionCookie && !!verifyJWT(sessionCookie.value);
+    // PF-15: writes and sensitive tables need an admin (site sign-in with the Admin role).
+    const hasSession = req.cookies.has('wsh_session') || req.cookies.has('session');
+    const admin = hasSession ? await adminFromCookies(req.cookies) : null;
+    const isAuthenticated = admin !== null;
 
-    if (requiresAuth) {
-      // Check auth cookie for write or sensitive operations
-      if (!sessionCookie) {
-        return secureJsonResponse({ error: 'Unauthorized: No session cookie' }, { status: 401 });
-      }
-
-      if (!isAuthenticated) {
-        return secureJsonResponse({ error: 'Unauthorized: Invalid token' }, { status: 401 });
-      }
+    if (requiresAuth && !isAuthenticated) {
+      return secureJsonResponse(
+        { error: hasSession ? 'Forbidden: admins only' : 'Unauthorized: please log in' },
+        { status: hasSession ? 403 : 401 },
+      );
     }
 
     const result = await executeDbQuery(body, { readFrom: isAuthenticated ? 'primary' : 'replica' });

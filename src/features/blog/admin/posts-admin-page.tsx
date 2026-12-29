@@ -149,14 +149,14 @@ export default function PostsAdminPage() {
                   {post.status === "published" && (
                     <Link
                       href={postHref(post)}
-                      className="hover:text-foreground"
+                      className="hit-area hover:text-foreground"
                     >
                       view
                     </Link>
                   )}
                   <Link
                     href={`/admin/blog/${post.id}`}
-                    className="hover:text-foreground"
+                    className="hit-area hover:text-foreground"
                   >
                     edit
                   </Link>

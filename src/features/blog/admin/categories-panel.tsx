@@ -10,7 +10,7 @@ import { toFormErrors } from "@/features/auth/form-errors";
 import { categoryColor } from "@/features/blog/category-color";
 
 const action =
-  "font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground";
+  "hit-area font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground";
 
 function failure(err: unknown, fallback: string) {
   const e = toFormErrors(err);

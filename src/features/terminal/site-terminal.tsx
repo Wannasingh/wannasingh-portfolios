@@ -247,7 +247,7 @@ export function SiteTerminal({ actions }: Readonly<{ actions?: React.ReactNode }
           autoCapitalize="off"
           spellCheck={false}
           aria-label="Site terminal"
-          className="min-w-0 flex-1 bg-transparent text-foreground caret-live outline-none placeholder:text-muted-foreground/60"
+          className="-my-2 min-w-0 flex-1 bg-transparent py-2 text-foreground caret-live outline-none placeholder:text-muted-foreground/60"
         />
         {busy && <span className="cursor-blink text-muted-foreground">▍</span>}
         {lines.length > 0 && (

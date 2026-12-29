@@ -19,11 +19,11 @@ export function ContactSection({ profile, availability }: Readonly<{ profile: Pr
           <StatusDot className="text-muted-foreground">Available for work · replies within 24 hours</StatusDot>
           <DescriptionList
             items={[
-              ["Email", <TextLink key="e" href={`mailto:${email}`}>{email}</TextLink>],
-              ["GitHub", profile?.github_link && <TextLink key="g" href={profile.github_link}>{stripScheme(profile.github_link)}</TextLink>],
+              ["Email", <TextLink key="e" className="hit-area" href={`mailto:${email}`}>{email}</TextLink>],
+              ["GitHub", profile?.github_link && <TextLink key="g" className="hit-area" href={profile.github_link}>{stripScheme(profile.github_link)}</TextLink>],
               [
                 "LinkedIn",
-                profile?.linkedin_link && <TextLink key="l" href={profile.linkedin_link}>{stripScheme(profile.linkedin_link)}</TextLink>,
+                profile?.linkedin_link && <TextLink key="l" className="hit-area" href={profile.linkedin_link}>{stripScheme(profile.linkedin_link)}</TextLink>,
               ],
               ["Timezone", "ICT · UTC+7"],
             ]}

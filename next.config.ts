@@ -66,11 +66,6 @@ const nextConfig: NextConfig = {
         hostname: "yrajneeohlwnxtrwihyt.supabase.co",
         pathname: "/storage/v1/object/public/**",
       },
-      {
-        protocol: "https",
-        hostname: "media.wannasingh.dev",
-        pathname: "/**",
-      },
     ],
   },
   // SMTP_* / EMAIL_* are read at run time by the send-email route only. They must never be
@@ -121,10 +116,6 @@ const nextConfig: NextConfig = {
         // PF-15: uploads live in a private R2 bucket per environment; the API streams them.
         source: "/media/:path*",
         destination: `${backend}/api/v1/media/:path*`,
-      },
-      {
-        source: "/media-assets/:path*",
-        destination: "https://media.wannasingh.dev/:path*",
       },
     ];
   },

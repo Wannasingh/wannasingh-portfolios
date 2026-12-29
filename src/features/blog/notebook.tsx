@@ -157,7 +157,7 @@ export function Notebook({
             <button
               onClick={() => setLayout("grid")}
               className={cn(
-                "flex items-center gap-1.5 hover:text-foreground",
+                "hit-area flex items-center gap-1.5 hover:text-foreground",
                 layout === "grid" && "text-foreground",
               )}
             >
@@ -169,7 +169,7 @@ export function Notebook({
                 setSeed((s) => s + 1);
               }}
               className={cn(
-                "flex items-center gap-1.5 hover:text-foreground",
+                "hit-area flex items-center gap-1.5 hover:text-foreground",
                 layout === "scatter" && "text-foreground",
               )}
             >
@@ -306,14 +306,14 @@ export function Notebook({
             <button
               onClick={() => step(-1)}
               aria-label="Previous category"
-              className="hover:text-foreground"
+              className="-m-1.5 p-1.5 hover:text-foreground"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
             <button
               onClick={() => step(1)}
               aria-label="Next category"
-              className="hover:text-foreground"
+              className="-m-1.5 p-1.5 hover:text-foreground"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
