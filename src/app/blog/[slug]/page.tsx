@@ -40,6 +40,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
+// No loading.tsx for this route: a Suspense boundary would start streaming a 200 before
+// notFound() runs, and a missing post must answer a real 404. PostPage shows its own
+// skeleton while it loads the post.
 export default async function Page({ params }: Props) {
   const { slug } = await params;
   if (!isPostSlug(slug)) notFound();

@@ -9,6 +9,10 @@ set -euo pipefail
 umask 077
 
 CURL_IMAGE="curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c"
+CADDY_IMAGE="caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+# The browser reaches the app over https, like real users: the production CSP has
+# upgrade-insecure-requests, so over plain http every script and stylesheet would fail.
+TLS_ORIGIN="https://web.ci.test:8443"
 cmd="${1:?usage: ci-stack.sh up|down|logs <id> ...}"
 id="${2:?missing id}"
 [[ "$id" =~ ^pf-ci-[0-9]+$ ]] || { echo "ci-stack: bad id" >&2; exit 1; }
@@ -19,13 +23,13 @@ random_hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 curl_in_net() { docker run --rm --network "$net" "$CURL_IMAGE" "$@"; }
 
 down() {
-  docker rm -f "$id-web" "$id-api" "$id-db" >/dev/null 2>&1 || true
+  docker rm -f "$id-tls" "$id-web" "$id-api" "$id-db" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
   docker image rm "$id-db" >/dev/null 2>&1 || true
 }
 
 logs() {
-  for c in db api web; do
+  for c in db api web tls; do
     echo "----- $id-$c -----"
     docker logs --tail 120 "$id-$c" 2>&1 || true
   done
@@ -75,9 +79,31 @@ up() {
     --cap-drop ALL --security-opt no-new-privileges:true \
     --env-file "$tmp/web.env" "$web_image" >/dev/null
 
+  # TLS in front of Next.js with Caddy's own throwaway CA (no ACME, no host port, no trust
+  # store changes); Playwright accepts the certificate with ignoreHTTPSErrors.
+  cat >"$tmp/Caddyfile" <<CADDY
+{
+  admin off
+  skip_install_trust
+  auto_https disable_redirects
+}
+${TLS_ORIGIN} {
+  tls internal
+  reverse_proxy portfolio:3000
+}
+CADDY
+  docker create --name "$id-tls" --network "$net" --network-alias web.ci.test \
+    --cap-drop ALL --security-opt no-new-privileges:true \
+    "$CADDY_IMAGE" caddy run --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
+  docker cp "$tmp/Caddyfile" "$id-tls:/etc/caddy/Caddyfile"
+  docker start "$id-tls" >/dev/null
+
   echo "waiting for the API through Next.js..."
   curl_in_net -fsS --retry 40 --retry-delay 2 --retry-all-errors -o /dev/null \
     http://portfolio:3000/api/v1/health || { logs; exit 1; }
+  echo "waiting for TLS in front of Next.js..."
+  curl_in_net -fsSk --retry 20 --retry-delay 1 --retry-all-errors -o /dev/null \
+    "$TLS_ORIGIN/api/v1/health" || { logs; exit 1; }
 
   # Seed: one admin (promoted in SQL, as password sign-ups never become admin) and posts to read.
   printf 'ADMIN_PASSWORD=%s\n' "$admin_pw" >"$tmp/seed.env"
@@ -100,8 +126,8 @@ up() {
         "$api/admin/blog/posts"
     done' || { logs; exit 1; }
 
-  printf 'E2E_BASE_URL=http://portfolio:3000\nBASE_URL=http://portfolio:3000\nE2E_ADMIN_EMAIL=ci_admin@example.test\nE2E_ADMIN_PASSWORD=%s\n' \
-    "$admin_pw" >"$e2e_env"
+  printf 'E2E_BASE_URL=%s\nBASE_URL=http://portfolio:3000\nE2E_ADMIN_EMAIL=ci_admin@example.test\nE2E_ADMIN_PASSWORD=%s\n' \
+    "$TLS_ORIGIN" "$admin_pw" >"$e2e_env"
   chmod 600 "$e2e_env"
   echo "CI stack $id is up (network $net)."
 }
