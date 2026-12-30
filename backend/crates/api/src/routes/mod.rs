@@ -147,10 +147,13 @@ pub fn router(state: AppState) -> Router {
         .merge(uploads)
         .fallback(|| async { ApiError::not_found() });
 
+    let cache = state.cache.clone();
     Router::new()
         .nest("/api/v1", api)
         .fallback(|| async { ApiError::not_found() })
         .with_state(state)
+        // Inside the header layers, so cached answers get the same security headers.
+        .layer(axum::middleware::from_fn_with_state(cache, crate::cache::layer))
         // API answers are personal (session-dependent) unless a route says otherwise, and
         // are never sniffed or framed. /media sets its own long cache.
         .layer(SetResponseHeaderLayer::if_not_present(

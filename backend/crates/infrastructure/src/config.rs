@@ -38,6 +38,23 @@ pub struct Config {
     pub r2: Option<R2Config>,
     /// `ADMIN_EMAILS` (comma-separated): provider-verified e-mails that sign in as admins.
     pub admin_emails: Vec<String>,
+    /// `REDIS_URL` (PF-10): the response cache; `None` serves everything from the database.
+    pub redis_url: Option<String>,
+    /// `REDIS_TIMEOUT_MS` (default 100): the most one cache call may add to a request.
+    pub redis_timeout: Duration,
+}
+
+impl Config {
+    /// Key prefix for this environment's cache entries (`portfolio:<host>:`), so environments
+    /// sharing one Redis never read each other's answers.
+    pub fn cache_prefix(&self) -> String {
+        let host = self
+            .public_base_url
+            .split("://")
+            .nth(1)
+            .unwrap_or(&self.public_base_url);
+        format!("portfolio:{host}:")
+    }
 }
 
 impl std::fmt::Debug for Config {
@@ -54,6 +71,8 @@ impl std::fmt::Debug for Config {
             .field("google", &self.google)
             .field("r2", &self.r2)
             .field("admin_emails", &self.admin_emails.len())
+            .field("redis_url", &self.redis_url.as_ref().map(|_| "***"))
+            .field("redis_timeout", &self.redis_timeout)
             .finish()
     }
 }
@@ -178,7 +197,27 @@ impl Config {
             });
         }
 
+        let redis_url = read("REDIS_URL");
+        if let Some(url) = &redis_url {
+            if !(url.starts_with("redis://") || url.starts_with("rediss://")) {
+                return Err(ConfigError::Invalid {
+                    name: "REDIS_URL",
+                    reason: "must start with redis:// or rediss://".into(),
+                });
+            }
+        }
+
+        let redis_timeout_ms: u64 = parse_or(read("REDIS_TIMEOUT_MS"), "REDIS_TIMEOUT_MS", 100)?;
+        if !(5..=2000).contains(&redis_timeout_ms) {
+            return Err(ConfigError::Invalid {
+                name: "REDIS_TIMEOUT_MS",
+                reason: "must be between 5 and 2000".into(),
+            });
+        }
+
         Ok(Self {
+            redis_url,
+            redis_timeout: Duration::from_millis(redis_timeout_ms),
             public_base_url,
             google,
             r2,
@@ -265,6 +304,34 @@ mod tests {
         assert!(cfg.cookie_secure);
         assert!(cfg.replica_url.is_none());
         assert_eq!(cfg.session_ttl.as_secs(), 7 * 86_400);
+    }
+
+    #[test]
+    fn redis_is_optional_validated_and_redacted() {
+        let base = [
+            ("MARIADB_URL", "mariadb://u:p@h/db"),
+            ("JWT_SECRET", SECRET),
+            ("PUBLIC_BASE_URL", "https://staging.wannasingh.dev"),
+        ];
+        let cfg = Config::from_lookup(lookup(&base)).expect("valid");
+        assert!(cfg.redis_url.is_none());
+        assert_eq!(cfg.cache_prefix(), "portfolio:staging.wannasingh.dev:");
+
+        let mut with = base.to_vec();
+        with.push(("REDIS_URL", "redis://redis:6379"));
+        let cfg = Config::from_lookup(lookup(&with)).expect("valid");
+        assert_eq!(cfg.redis_url.as_deref(), Some("redis://redis:6379"));
+        assert!(!format!("{cfg:?}").contains("redis:6379"));
+
+        let mut bad = base.to_vec();
+        bad.push(("REDIS_URL", "http://redis:6379"));
+        assert!(matches!(
+            Config::from_lookup(lookup(&bad)),
+            Err(ConfigError::Invalid {
+                name: "REDIS_URL",
+                ..
+            })
+        ));
     }
 
     #[test]

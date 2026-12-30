@@ -4,6 +4,7 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use portfolio_api::cache::CacheLayer;
 use portfolio_api::session::CookieSettings;
 use portfolio_api::{router, AppState};
 use portfolio_application::auth::AuthService;
@@ -16,6 +17,7 @@ use portfolio_application::ports::SystemClock;
 use portfolio_infrastructure::{
     Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbBlogRepository,
     MariaDbMessagingRepository, MariaDbModerationRepository, MariaDbUserRepository, R2Storage,
+    RedisCache,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -68,6 +70,21 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
+    let cache = match &config.redis_url {
+        Some(url) => {
+            let prefix = config.cache_prefix();
+            tracing::info!(%prefix, "response cache enabled");
+            Some(CacheLayer::new(Arc::new(RedisCache::start(
+                url,
+                prefix,
+                config.redis_timeout,
+            )?)))
+        }
+        None => {
+            tracing::warn!("REDIS_URL is not set: every read goes to the database");
+            None
+        }
+    };
     let blog_repo: Arc<dyn portfolio_application::blog::BlogRepository> =
         Arc::new(MariaDbBlogRepository::new(db.clone()));
     let messaging = Arc::new(MariaDbMessagingRepository::new(db.clone()));
@@ -84,6 +101,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         health: Arc::new(db.clone()),
         cookies: CookieSettings::new(config.cookie_secure, &config.jwt_secret),
         login_throttle: portfolio_api::throttle::LoginThrottle::default(),
+        cache,
     };
 
     report_database(&db).await;

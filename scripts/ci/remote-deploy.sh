@@ -82,8 +82,8 @@ export PORTFOLIO_IMAGE API_IMAGE
 printf '%s' "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin >/dev/null
 unset DOCKER_PSW
 
-docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull api portfolio tunnel
-docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans api portfolio tunnel
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull redis api portfolio tunnel
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans redis api portfolio tunnel
 # Containers have read their env files; remove them now rather than at exit.
 rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV"
 

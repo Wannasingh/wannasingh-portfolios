@@ -11,6 +11,7 @@ pub mod moderation_repository;
 pub mod password;
 mod procedure;
 pub mod r2;
+pub mod redis_cache;
 pub mod token;
 pub mod user_repository;
 
@@ -22,5 +23,6 @@ pub use messaging_repository::MariaDbMessagingRepository;
 pub use moderation_repository::MariaDbModerationRepository;
 pub use password::Argon2Hasher;
 pub use r2::{R2Config, R2Storage};
+pub use redis_cache::RedisCache;
 pub use token::JwtTokens;
 pub use user_repository::MariaDbUserRepository;

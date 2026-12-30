@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod blog;
+pub mod cache;
 pub mod error;
 pub mod media;
 pub mod messages;
