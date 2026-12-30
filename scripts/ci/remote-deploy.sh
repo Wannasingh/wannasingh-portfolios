@@ -21,8 +21,9 @@ image_re='^[a-z0-9.-]+(/[a-z0-9._-]+)+:build-[0-9]+$'
 cd "$DEPLOY_DIR"
 WEB_ENV="$(mktemp)"
 API_ENV="$(mktemp)"
+TUN_ENV="$(mktemp)"
 cleanup() {
-  rm -f "$WEB_ENV" "$API_ENV"
+  rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV"
   docker logout "$REGISTRY" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -44,6 +45,8 @@ cp "$WEB_ENV" "$API_ENV"
 export_path /Google_Auth >>"$API_ENV"
 export_path /R2 >>"$API_ENV"
 export_path /Mail >>"$WEB_ENV"
+# The tunnel connector token goes to the tunnel container only (PF-32).
+export_path /Tunnel >"$TUN_ENV"
 unset INFISICAL_TOKEN
 
 for key in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
@@ -57,22 +60,31 @@ if grep -q '^CLOUDFLARE_EMAIL_TOKEN=' "$API_ENV"; then
   echo "deploy: the mail token is in the API env file (move it to /Mail); refusing" >&2
   exit 1
 fi
+if grep -q '^TUNNEL_TOKEN=' "$WEB_ENV" "$API_ENV"; then
+  echo "deploy: the tunnel token is in the Next.js or API env file (move it to /Tunnel); refusing" >&2
+  exit 1
+fi
+if grep -v -e '^TUNNEL_TOKEN=' -e '^[[:space:]]*$' "$TUN_ENV" | grep -q .; then
+  echo "deploy: /Tunnel must hold only TUNNEL_TOKEN; refusing" >&2
+  exit 1
+fi
+grep -q '^TUNNEL_TOKEN=' "$TUN_ENV" || { echo "deploy: TUNNEL_TOKEN is missing in Infisical env $TARGET_ENV /Tunnel" >&2; exit 1; }
 grep -q '^CLOUDFLARE_EMAIL_TOKEN=' "$WEB_ENV" || echo "deploy: warning: /Mail has no CLOUDFLARE_EMAIL_TOKEN; the contact form will answer 503" >&2
 
 if [[ "$TARGET_ENV" == staging ]]; then
-  export STAGING_ENV_FILE="$WEB_ENV" STAGING_API_ENV_FILE="$API_ENV"
+  export STAGING_ENV_FILE="$WEB_ENV" STAGING_API_ENV_FILE="$API_ENV" STAGING_TUNNEL_ENV_FILE="$TUN_ENV"
 else
-  export PRODUCTION_ENV_FILE="$WEB_ENV" PRODUCTION_API_ENV_FILE="$API_ENV"
+  export PRODUCTION_ENV_FILE="$WEB_ENV" PRODUCTION_API_ENV_FILE="$API_ENV" PRODUCTION_TUNNEL_ENV_FILE="$TUN_ENV"
 fi
 export PORTFOLIO_IMAGE API_IMAGE
 
 printf '%s' "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin >/dev/null
 unset DOCKER_PSW
 
-docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull api portfolio
-docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans api portfolio
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull api portfolio tunnel
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans api portfolio tunnel
 # Containers have read their env files; remove them now rather than at exit.
-rm -f "$WEB_ENV" "$API_ENV"
+rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV"
 
 if curl -fsS --max-time 10 "http://127.0.0.1:$WEB_PORT/api/v1/health" >/dev/null; then
   echo "API health OK through Next.js on :$WEB_PORT"
