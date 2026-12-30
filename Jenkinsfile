@@ -63,7 +63,7 @@ def deployTo(Map t) {
 pipeline {
     agent { label 'ubuntu' }
 
-    // Jenkins is on the tailnet, so GitHub webhooks cannot reach it.
+    // Builds start from the GitHub webhook (PF-34); polling is the fallback if a delivery is lost.
     triggers { pollSCM('H/5 * * * *') }
 
     options {
@@ -290,28 +290,6 @@ pipeline {
                         }
                     }
                 }
-                stage('Mutation testing (cargo-mutants)') {
-                    when { anyOf { branch 'main'; branch 'develop'; branch 'release/*' } }
-                    steps {
-                        // Survivors mark the build UNSTABLE (tests that miss a behaviour change), not failed.
-                        catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
-                            timeout(time: 60, unit: 'MINUTES') {
-                                sh 'docker build -f backend/Dockerfile --target mutants --tag "$API_IMAGE_NAME:mutants-$IMAGE_TAG" .'
-                                sh '''
-                                    set -eu
-                                    docker create --name "$CI_ID-mut" "$API_IMAGE_NAME:mutants-$IMAGE_TAG" >/dev/null
-                                    rc=0; docker start -a "$CI_ID-mut" || rc=$?
-                                    docker cp "$CI_ID-mut:/src/mutants/mutants.out" ./mutants.out || true
-                                    docker rm -f "$CI_ID-mut" >/dev/null
-                                    exit $rc
-                                '''
-                            }
-                        }
-                    }
-                    post {
-                        always { archiveArtifacts allowEmptyArchive: true, artifacts: 'mutants.out/*.txt, mutants.out/*.json' }
-                    }
-                }
             }
         }
 
@@ -361,6 +339,46 @@ pipeline {
                              sshCred: 'singapore-ssh-key', infisicalCred: 'portfolio-infisical-prod')
                 }
                 sh 'curl -fsS --max-time 15 -o /dev/null "$PRODUCTION_URL/api/v1/health"'
+            }
+        }
+
+        // PF-35: last, so the deploys never wait for it. It can only mark the build UNSTABLE.
+        // develop: only mutants in code changed since main (`--in-diff`); main: every mutant.
+        stage('12. Mutation testing (cargo-mutants)') {
+            when { anyOf { branch 'main'; branch 'develop' } }
+            steps {
+                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
+                    timeout(time: 60, unit: 'MINUTES') {
+                        sh 'docker build -f backend/Dockerfile --target mutants --tag "$API_IMAGE_NAME:mutants-$IMAGE_TAG" .'
+                        sh '''
+                            set -eu
+                            set -- cargo mutants --no-shuffle --jobs 2 --copy-target=true --output /src/mutants
+                            diff=""
+                            if [ "$BRANCH_NAME" != main ]; then
+                                # The repository is public: main is fetched without credentials.
+                                if git fetch --quiet --no-tags https://github.com/Wannasingh/wannasingh-portfolios.git \
+                                        +refs/heads/main:refs/remotes/ci/main \
+                                   && base="$(git merge-base HEAD refs/remotes/ci/main)"; then
+                                    diff="$(mktemp)"
+                                    git diff --relative=backend "$base" HEAD >"$diff"
+                                    echo "Mutating only code changed since main ($(grep -c '^+++ ' "$diff" || true) files under backend/)"
+                                    set -- "$@" --in-diff /src/mutants.diff
+                                else
+                                    echo "Could not compare with main: testing every mutant"
+                                fi
+                            fi
+                            docker create --name "$CI_ID-mut" "$API_IMAGE_NAME:mutants-$IMAGE_TAG" "$@" >/dev/null
+                            if [ -n "$diff" ]; then docker cp "$diff" "$CI_ID-mut:/src/mutants.diff"; rm -f "$diff"; fi
+                            rc=0; docker start -a "$CI_ID-mut" || rc=$?
+                            docker cp "$CI_ID-mut:/src/mutants/mutants.out" ./mutants.out || true
+                            docker rm -f "$CI_ID-mut" >/dev/null
+                            exit $rc
+                        '''
+                    }
+                }
+            }
+            post {
+                always { archiveArtifacts allowEmptyArchive: true, artifacts: 'mutants.out/*.txt, mutants.out/*.json' }
             }
         }
     }

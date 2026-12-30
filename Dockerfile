@@ -2,19 +2,16 @@
 FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 WORKDIR /app
 
-# 1. Install Dependencies
+# 1. Every dependency, installed once per package-lock.json change (PF-35: the layer stays
+#    cached when only source changes; the npm download cache is kept between builds).
 FROM base AS deps
 COPY package.json package-lock.json* ./
-RUN npm ci --omit=dev
+RUN --mount=type=cache,id=pf-npm,target=/root/.npm,sharing=locked npm ci
 
-# 2. Build & Test Stage
-FROM base AS tester
-COPY --from=deps /app/node_modules ./node_modules
+# 2. Test stage
+FROM deps AS tester
 COPY . .
-# Note: Next.js build might require environment variables. 
-# We generally set standard ones here, but secrets must be passed at build time or runtime.
 ENV NEXT_TELEMETRY_DISABLED 1
-RUN npm ci
 # Typecheck, lint, Vitest unit tests (with coverage for SonarQube)
 RUN npx tsc --noEmit
 RUN npm run lint
@@ -23,8 +20,7 @@ RUN npm run test:ci
 RUN npm audit --omit=dev --audit-level=high
 
 # 3. Production Builder
-FROM base AS builder
-COPY --from=deps /app/node_modules ./node_modules
+FROM deps AS builder
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED 1
 ENV JWT_SECRET="dummy_secret_for_build"
@@ -32,7 +28,6 @@ ENV JWT_SECRET="dummy_secret_for_build"
 # service in the same compose project, reachable only inside that network.
 ARG BACKEND_URL=http://api:8080
 ENV BACKEND_URL=$BACKEND_URL
-RUN npm ci
 RUN npm run build
 
 # 3. Production Image
