@@ -1,17 +1,9 @@
 import { secureJsonResponse } from '@/app/lib/api-utils';
 import { NextRequest } from 'next/server';
-import { verifyJWT } from '@/app/lib/auth-utils';
+import { adminFromCookies } from '@/app/lib/admin-session';
 
+// Legacy admin pages ask "who is signed in?" here; only admins get an answer.
 export async function GET(req: NextRequest) {
-  const sessionCookie = req.cookies.get('session');
-  if (!sessionCookie) {
-    return secureJsonResponse({ user: null });
-  }
-
-  const payload = verifyJWT(sessionCookie.value);
-  if (!payload) {
-    return secureJsonResponse({ user: null });
-  }
-
-  return secureJsonResponse({ user: { email: payload.email } });
+  const admin = await adminFromCookies(req.cookies);
+  return secureJsonResponse({ user: admin ? { email: admin.email } : null });
 }

@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, Pencil, Trash2, ArrowLeft, Save } from "lucide-react";
+import { Plus, Pencil, Trash2, ArrowLeft, Save } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -19,6 +19,9 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
+import { Spinner } from "@/components/ui/spinner";
 
 
 export default function AdminExperiencesPage() {
@@ -118,9 +121,9 @@ export default function AdminExperiencesPage() {
 
   if (loading) {
       return (
-          <div className="min-h-screen flex items-center justify-center bg-background">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
+          <LoadingState label="Loading">
+              <AdminPageSkeleton variant="list" />
+          </LoadingState>
       );
   }
 
@@ -176,7 +179,7 @@ export default function AdminExperiencesPage() {
                     <DialogHeader>
                         <DialogTitle>{currentExp.id ? "Edit Experience" : "Add Experience"}</DialogTitle>
                     </DialogHeader>
-                    <form onSubmit={handleSave} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSave} className="space-y-4 py-4">
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <Label htmlFor="period">Period (e.g. 2020 - 2024)</Label>
@@ -236,7 +239,7 @@ export default function AdminExperiencesPage() {
                         <DialogFooter>
                             <Button type="button" variant="outline" onClick={() => setIsDialogOpen(false)}>Cancel</Button>
                             <Button type="submit" disabled={saving}>
-                                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                                {saving ? <Spinner className="mr-2" /> : <Save className="mr-2 h-4 w-4" />}
                                 Save
                             </Button>
                         </DialogFooter>

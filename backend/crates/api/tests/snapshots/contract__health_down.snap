@@ -1,0 +1,16 @@
+---
+source: crates/api/tests/contract.rs
+expression: r.body
+---
+{
+  "database": {
+    "primary": {
+      "status": "down"
+    },
+    "replica": {
+      "status": "not_configured"
+    }
+  },
+  "status": "down",
+  "version": "[version]"
+}

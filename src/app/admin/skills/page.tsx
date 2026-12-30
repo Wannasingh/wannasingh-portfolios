@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Loader2, Plus, Pencil, Trash2, ArrowLeft, ChevronDown, ChevronRight } from "lucide-react";
+import { Plus, Pencil, Trash2, ArrowLeft, ChevronDown, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -18,6 +18,9 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
+import { Spinner } from "@/components/ui/spinner";
 
 // Simple mapping for demonstration of available icons
 const AVAILABLE_ICONS = [
@@ -154,7 +157,13 @@ export default function AdminSkillsPage() {
   };
 
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin" /></div>;
+  if (loading) {
+      return (
+          <LoadingState label="Loading">
+              <AdminPageSkeleton variant="list" />
+          </LoadingState>
+      );
+  }
 
   return (
     <div className="min-h-screen bg-background p-4 md:p-8">
@@ -227,14 +236,14 @@ export default function AdminSkillsPage() {
             <Dialog open={isCatDialogOpen} onOpenChange={setIsCatDialogOpen}>
                 <DialogContent>
                     <DialogHeader><DialogTitle>{currentCat.id ? "Edit Category" : "New Category"}</DialogTitle></DialogHeader>
-                    <form onSubmit={handleSaveCat} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSaveCat} className="space-y-4 py-4">
                         <Input value={currentCat.name || ''} onChange={e => setCurrentCat({...currentCat, name: e.target.value})} placeholder="Category Name" required />
                         <Input value={currentCat.display_order || 0} type="number" onChange={e => setCurrentCat({...currentCat, display_order: Number.parseInt(e.target.value) || 0})} placeholder="Order" required />
                         <Input value={currentCat.icon_name || ''} onChange={e => setCurrentCat({...currentCat, icon_name: e.target.value})} placeholder="Icon Name (Lucide)" />
                         <Input value={currentCat.class_name || ''} onChange={e => setCurrentCat({...currentCat, class_name: e.target.value})} placeholder="Tailwind Class (e.g. text-blue-500)" />
                         <DialogFooter>
                             <Button type="submit" disabled={saving}>
-                                {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                {saving && <Spinner className="mr-2" />}
                                 Save
                             </Button>
                         </DialogFooter>
@@ -246,7 +255,7 @@ export default function AdminSkillsPage() {
              <Dialog open={isSkillDialogOpen} onOpenChange={setIsSkillDialogOpen}>
                 <DialogContent>
                     <DialogHeader><DialogTitle>{currentSkill.id ? "Edit Skill" : "New Skill"}</DialogTitle></DialogHeader>
-                    <form onSubmit={handleSaveSkill} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSaveSkill} className="space-y-4 py-4">
                         <Input value={currentSkill.name || ''} onChange={e => setCurrentSkill({...currentSkill, name: e.target.value})} placeholder="Skill Name" required />
                         <Input value={currentSkill.display_order || 0} type="number" onChange={e => setCurrentSkill({...currentSkill, display_order: Number.parseInt(e.target.value) || 0})} placeholder="Order" required />
                         <div className="space-y-2">
@@ -258,7 +267,7 @@ export default function AdminSkillsPage() {
                         </div>
                         <DialogFooter>
                             <Button type="submit" disabled={saving}>
-                                {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                {saving && <Spinner className="mr-2" />}
                                 Save
                             </Button>
                         </DialogFooter>

@@ -10,11 +10,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
-import { Loader2, Save, ArrowLeft } from "lucide-react";
+import { Save, ArrowLeft } from "lucide-react";
+import { Spinner } from "@/components/ui/spinner";
 import Link from "next/link";
 import { toast } from "sonner";
 
 import { uploadImage, resolveImageUrl } from "@/app/lib/storage-utils";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
 
 interface ProfileData {
   id?: string;
@@ -135,9 +138,9 @@ export default function AdminProfilePage() {
 
   if (loading) {
       return (
-          <div className="min-h-screen flex items-center justify-center bg-background">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-          </div>
+          <LoadingState label="Loading">
+              <AdminPageSkeleton variant="form" />
+          </LoadingState>
       );
   }
 
@@ -160,7 +163,7 @@ export default function AdminProfilePage() {
                     <CardTitle>Personal Information</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <form onSubmit={handleSave} className="space-y-6">
+                    <form method="post" onSubmit={handleSave} className="space-y-6">
                         {/* Profile Photo Upload */}
                         <div className="flex flex-col md:flex-row items-center gap-6 pb-6 border-b">
                             <div className="relative w-28 h-28 rounded-md overflow-hidden border bg-muted flex items-center justify-center shrink-0">
@@ -178,7 +181,7 @@ export default function AdminProfilePage() {
                                 )}
                                 {uploading && (
                                     <div className="absolute inset-0 bg-background/85 flex items-center justify-center">
-                                        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+                                        <Spinner className="size-6 text-primary" aria-label="Uploading photo" />
                                     </div>
                                 )}
                             </div>
@@ -407,7 +410,7 @@ export default function AdminProfilePage() {
 
                         <div className="pt-4 flex justify-end">
                             <Button type="submit" disabled={saving} className="min-w-[120px]">
-                                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                                {saving ? <Spinner className="mr-2" /> : <Save className="mr-2 h-4 w-4" />}
                                 {saving ? "Saving..." : "Save Changes"}
                             </Button>
                         </div>

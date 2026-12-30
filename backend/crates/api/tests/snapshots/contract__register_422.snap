@@ -1,0 +1,16 @@
+---
+source: crates/api/tests/contract.rs
+expression: r.body
+---
+{
+  "error": {
+    "code": "validation_failed",
+    "fields": {
+      "email": "Enter a valid email address",
+      "name": "Name is required",
+      "password": "Password must be at least 8 characters",
+      "username": "Use only letters, digits and underscores"
+    },
+    "message": "Please check the highlighted fields"
+  }
+}

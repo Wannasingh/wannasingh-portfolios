@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import Link from "next/link";
 import { Service } from '../../lib/api-client';
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
 
 export default function AdminServicesPage() {
     const [services, setServices] = useState<Service[]>([]);
@@ -63,7 +65,13 @@ export default function AdminServicesPage() {
 
     const iconOptions = ["FaReact", "RiNextjsFill", "IoLogoJavascript", "FaNode", "SiDotnet", "SiOracle"];
 
-    if (loading) return <div className="min-h-screen flex items-center justify-center">กำลังโหลด...</div>;
+    if (loading) {
+        return (
+            <LoadingState label="Loading">
+                <AdminPageSkeleton variant="list" />
+            </LoadingState>
+        );
+    }
 
     return (
         <div className="min-h-screen bg-gray-50 font-mono">

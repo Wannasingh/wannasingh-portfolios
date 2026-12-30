@@ -1,0 +1,4 @@
+# Throwaway MariaDB for the CI stack (E2E, load, DAST): same server version as prod Galera,
+# schema built by the image's entrypoint from every migration in order. Context: database/.
+FROM mariadb:12.3@sha256:b34e1f2b9d369e43e98f3345357ad009bbbe05ccba97c83f1ee616b6f614d021
+COPY mariadb/*.sql /docker-entrypoint-initdb.d/

@@ -1,0 +1,46 @@
+[package]
+name = "portfolio-api"
+description = "HTTP layer (axum) and the composition root."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "portfolio-api"
+path = "src/main.rs"
+
+[dependencies]
+portfolio-domain.workspace = true
+portfolio-application.workspace = true
+portfolio-infrastructure.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+axum = { version = "0.8", features = ["macros", "multipart"] }
+axum-extra = { version = "0.10", features = ["cookie", "cookie-signed"] }
+sha2 = "0.10"
+getrandom = "0.3"
+hex = "0.4"
+time = "0.3"
+tower-http = { version = "0.6", features = ["trace", "request-id", "limit", "timeout", "util", "set-header"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+async-trait.workspace = true
+http-body-util = "0.1.5"
+insta = { version = "1.49.0", features = ["json", "redactions"] }
+lapin = { version = "4", default-features = false, features = ["tokio"] }
+rstest = "0.29.1"
+serde_json.workspace = true
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "mysql"] }
+testcontainers = "0.29.2"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5.3", features = ["util"] }

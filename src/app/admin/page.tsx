@@ -2,8 +2,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { dbAdmin } from '../lib/admin-client';
-import { Loader2 } from "lucide-react";
-import { AdminStats } from "@/components/admin-stats";
+import { AdminStats } from "@/features/admin/admin-stats";
+import { LoadingState } from "@/components/ui/states";
+import { AdminPageSkeleton } from "@/features/admin/admin-page-skeleton";
 
 export default function AdminPage() {
     const [user, setUser] = useState<{ email?: string } | null>(null);
@@ -23,26 +24,16 @@ export default function AdminPage() {
             return;
         }
 
-        const { data } = await dbAdmin
-            .from('admin_emails')
-            .select('email')
-            .eq('email', user.email || '')
-            .single();
-
-        if (!data) {
-            router.push("/");
-            return;
-        }
-
+        // getUser only answers for accounts with the Admin role (PF-15).
         setUser(user);
         setLoading(false);
     }
 
     if (loading) {
         return (
-            <div className="h-full items-center justify-center flex">
-                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
+            <LoadingState label="Loading">
+                <AdminPageSkeleton variant="list" />
+            </LoadingState>
         );
     }
 

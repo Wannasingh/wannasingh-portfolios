@@ -1,0 +1,41 @@
+[package]
+name = "portfolio-infrastructure"
+description = "Adapters: MariaDB (primary/replica), password hashing, JWT, configuration."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+portfolio-domain.workspace = true
+portfolio-application.workspace = true
+async-trait.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+argon2 = "0.5"
+base64 = "0.22"
+getrandom = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
+rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto"] }
+url = "2"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false }
+hex = "0.4"
+log = "0.4"
+jsonwebtoken = "9"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+sha2 = "0.10"
+subtle = "2"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "mysql", "chrono", "macros"] }
+redis = { version = "1", default-features = false, features = ["tokio-comp", "connection-manager"] }
+lapin = { version = "4", default-features = false, features = ["tokio"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+# cargo-mutants (Jenkins "Mutation testing" stage): mutate the rules, not the wiring.
+# A surviving mutant means a change in behaviour that no test notices.
+examine_globs = ["crates/domain/src/**/*.rs", "crates/application/src/**/*.rs"]
+# Debug impls only redact secrets in logs; their output is covered by a dedicated test.
+exclude_re = ["impl (fmt::)?Debug for"]
+timeout_multiplier = 3.0

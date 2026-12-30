@@ -1,18 +1,163 @@
-version: '3.8'
-
+# Portfolio staging on Osaka (100.67.223.61), same layout as learian-staging.
+# Configuration comes only from Infisical project Wannsingh-Portfolio, env "staging":
+# the Jenkins deploy runs `infisical export` into 0600 files under /tmp and removes them afterwards.
+#   STAGING_ENV_FILE     <- path /                          (Next.js)
+#   STAGING_API_ENV_FILE <- paths /, /Google_Auth and /R2   (Rust API only)
+#   STAGING_TUNNEL_ENV_FILE <- path /Tunnel (TUNNEL_TOKEN; the tunnel container only)
+#   STAGING_RABBITMQ_ENV_FILE <- RABBITMQ_DEFAULT_USER/PASS from /RabbitMQ (the broker only;
+#                              the API gets AMQP_URL from the same folder in its own file)
+# Database: learian-staging-mariadb primary (Osaka :3316) + Singapore replica (:3316), database wannasingh_portfolio.
 services:
-  portfolio:
-    image: ap-singapore-1.ocir.io/axwlz6nlaqwo/wannasingh-portfolio:${IMAGE_TAG:-latest}
-    container_name: wannasingh_portfolio_staging
+  api:
+    image: ${API_IMAGE:?set by the Jenkins deploy}
+    container_name: wannasingh-portfolio-api-staging
     restart: unless-stopped
-    ports:
-      - "3001:3000"
+    # No host port: only the portfolio container reaches it (Learian's API owns host :8080).
+    expose:
+      - "8080"
     env_file:
-      - .env
+      - ${STAGING_API_ENV_FILE:?set by the Jenkins deploy from infisical export}
+    environment:
+      - API_BIND_ADDR=0.0.0.0:8080
+      # PF-10: response cache (the redis service below); the API runs without it if it is down.
+      - REDIS_URL=redis://redis:6379
+      - LOG_FORMAT=json
+      - COOKIE_SECURE=true
+    depends_on:
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+  # PF-10: this environment's own cache, on the compose network only (no host port), memory
+  # only (nothing written to disk), evicting least-recently-used keys at 64 MB. Losing it
+  # loses nothing: the API rebuilds every entry from MariaDB.
+  redis:
+    image: redis:8.4-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: wannasingh-redis-staging
+    restart: unless-stopped
+    user: "999:1000"
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb",
+              "--maxmemory-policy", "allkeys-lru", "--protected-mode", "no"]
+    read_only: true
+    tmpfs:
+      - /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  # PF-11: this environment's job queue (media clean-up after post edits, retried on
+  # failure). Compose network only, durable queues on the named volume. The user and password
+  # are created on the volume's first start; changing them later means resetting the volume.
+  # The API still works without it (it then does the work during the request).
+  rabbitmq:
+    image: rabbitmq:4.2-alpine@sha256:260a1a45e055e8481ca5665bc4468e94b094200f6a58f11e3be0839adf702011
+    container_name: wannasingh-rabbitmq-staging
+    hostname: rabbitmq
+    restart: unless-stopped
+    user: "100:101"
+    env_file:
+      - ${STAGING_RABBITMQ_ENV_FILE:?set by the Jenkins deploy from infisical export}
+    environment:
+      - RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit vm_memory_high_watermark {absolute,268435456}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  portfolio:
+    image: ${PORTFOLIO_IMAGE:?set by the Jenkins deploy}
+    container_name: wannasingh-portfolio-staging
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    # Loopback only (health checks from the host); the public route is the tunnel below.
+    ports:
+      - "127.0.0.1:3021:3000"
+    env_file:
+      - ${STAGING_ENV_FILE:?set by the Jenkins deploy from infisical export}
     environment:
       - NODE_ENV=production
+      - APP_ENV=staging
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/"]
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # PF-32: Cloudflare Tunnel `wannasingh-staging` (remotely managed). Its public hostnames
+  # (staging.wannasingh.dev) point at http://portfolio:3000 on this compose network, so nothing listens on
+  # a public port. The connector token is TUNNEL_TOKEN from Infisical /Tunnel.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    container_name: wannasingh-tunnel-staging
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    depends_on:
+      portfolio:
+        condition: service_healthy
+    env_file:
+      - ${STAGING_TUNNEL_ENV_FILE:?set by the Jenkins deploy from infisical export}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
+
+volumes:
+  rabbitmq-data:
