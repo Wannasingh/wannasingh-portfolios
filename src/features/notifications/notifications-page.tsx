@@ -13,7 +13,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusDot } from "@/components/ui/status-dot";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { useCursorList } from "@/hooks/use-cursor-list";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCursorQuery, type CursorPages } from "@/hooks/use-cursor-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { notificationApi } from "@/lib/api/endpoints";
 import type { Notification } from "@/lib/api/types";
@@ -29,9 +31,10 @@ import {
 } from "@/features/notifications/notifications-skeleton";
 
 export default function NotificationsPage() {
-  const list = useCursorList((cursor, signal) =>
+  const list = useCursorQuery(queryKeys.notifications, (cursor, signal) =>
     notificationApi.list(cursor, signal),
   );
+  const queryClient = useQueryClient();
   const { notifications: unread, refresh } = useUnread();
   const [marking, setMarking] = useState(false);
   const markedUpTo = useRef(0);
@@ -56,7 +59,12 @@ export default function NotificationsPage() {
     setMarking(true);
     try {
       await notificationApi.markRead();
-      list.setItems((items) => items.map((n) => ({ ...n, read: true })));
+      queryClient.setQueryData<CursorPages<Notification>>(queryKeys.notifications, (data) =>
+        data && {
+          ...data,
+          pages: data.pages.map((p) => ({ ...p, items: p.items.map((n) => ({ ...n, read: true })) })),
+        },
+      );
       refresh();
     } finally {
       setMarking(false);

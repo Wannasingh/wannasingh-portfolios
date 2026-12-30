@@ -2,10 +2,13 @@
 
 // PF-14: /messages/<id> — one conversation, oldest at the top, newest at the bottom.
 // Polls for new messages every 10 s while the tab is visible; reading marks the thread read.
+// PF-30: the header and newest page come with the page (server prefetch, in parallel), sends
+// show at once (optimistic) and the thread stays cached for back/forward.
 // Message text is plain text: rendered as text with line breaks, never as HTML or Markdown.
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ban, Check, MoreHorizontal, SendHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { PageColumn } from "@/components/layout/page";
@@ -33,10 +36,10 @@ import {
   lastSeenId,
   mergeMessages,
 } from "@/features/messages/thread";
-import { useAsync } from "@/hooks/use-async";
 import { ApiError, errorMessage } from "@/lib/api/client";
 import { messageApi } from "@/lib/api/endpoints";
-import type { Conversation, Message } from "@/lib/api/types";
+import type { Conversation, Feed, Message } from "@/lib/api/types";
+import { queryKeys } from "@/lib/api/query-keys";
 import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -44,17 +47,23 @@ export const THREAD_POLL_MS = 10_000;
 export const MESSAGE_MAX = 2000;
 
 export default function ConversationPage({ id }: Readonly<{ id: number }>) {
-  const conversation = useAsync(() => messageApi.conversation(id), [id]);
+  // Arrives with the page (server prefetch); polled for blocks and read receipts.
+  const conversation = useQuery({
+    queryKey: queryKeys.conversation(id),
+    queryFn: ({ signal }) => messageApi.conversation(id, signal),
+    refetchInterval: THREAD_POLL_MS,
+  });
   return (
     <PageColumn className="max-w-2xl">
       <BackLink href="/messages">cd ../messages</BackLink>
       <div className="pt-10">
-        {conversation.status === "loading" && (
+        {conversation.isPending && !conversation.isError && (
           <LoadingState label="Loading conversation">
             <ThreadSkeleton />
           </LoadingState>
         )}
-        {conversation.status === "error" &&
+        {conversation.isError &&
+          !conversation.data &&
           (conversation.error instanceof ApiError &&
           conversation.error.status === 404 ? (
             <EmptyState
@@ -64,93 +73,75 @@ export default function ConversationPage({ id }: Readonly<{ id: number }>) {
           ) : (
             <ErrorState
               error={conversation.error}
-              onRetry={conversation.reload}
+              onRetry={() => void conversation.refetch()}
             />
           ))}
-        {conversation.status === "success" && (
-          <Thread initial={conversation.data} />
-        )}
+        {conversation.data && <Thread conversation={conversation.data} />}
       </div>
     </PageColumn>
   );
 }
 
-function Thread({ initial }: Readonly<{ initial: Conversation }>) {
+/** A message on its way: shown at once, replaced by the stored one when the API answers. */
+interface Pending {
+  key: number;
+  text: string;
+  failed: boolean;
+}
+
+function Thread({ conversation }: Readonly<{ conversation: Conversation }>) {
   const { user } = useAuth();
   const me = user?.username ?? "";
   const { refresh: refreshUnread } = useUnread();
-  const [conversation, setConversation] = useState(initial);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [olderCursor, setOlderCursor] = useState<string | null>(null);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    "loading",
-  );
+  const queryClient = useQueryClient();
+  const id = conversation.id;
+  // The newest page: from the server prefetch, then polled every 10 s while visible.
+  const latest = useQuery({
+    queryKey: queryKeys.thread(id),
+    queryFn: ({ signal }) => messageApi.messages(id, undefined, signal),
+    refetchInterval: THREAD_POLL_MS,
+  });
+  const [older, setOlder] = useState<Message[]>([]);
+  const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [pending, setPending] = useState<Pending[]>([]);
   const readUpTo = useRef(0);
   const bottom = useRef<HTMLDivElement | null>(null);
   const stickToBottom = useRef(true);
-  const id = initial.id;
 
-  const markRead = useCallback(
-    (list: Message[]) => {
-      const newest = list[list.length - 1]?.id ?? 0;
-      if (!hasIncomingAfter(list, me, readUpTo.current)) return;
-      readUpTo.current = newest;
-      messageApi
-        .markRead(id)
-        .then(refreshUnread)
-        .catch(() => undefined);
-    },
-    [id, me, refreshUnread],
+  const messages = useMemo(
+    () => mergeMessages(older, latest.data?.items ?? []),
+    [older, latest.data],
   );
+  const cursor = olderCursor === undefined ? (latest.data?.next_cursor ?? null) : olderCursor;
 
-  // First page, then poll for new messages and read receipts.
-  const poll = useCallback(async () => {
-    const [page, fresh] = await Promise.all([
-      messageApi.messages(id),
-      messageApi.conversation(id),
-    ]);
-    setConversation(fresh);
-    setMessages((current) => {
-      const merged = mergeMessages(current, page.items);
-      markRead(merged);
-      return merged;
-    });
-    return page;
-  }, [id, markRead]);
-
+  // Reading marks the thread read (once per newest incoming id), then the badges refresh.
   useEffect(() => {
-    let active = true;
-    poll()
-      .then((page) => {
-        if (!active) return;
-        setOlderCursor(page.next_cursor);
-        setStatus("ready");
+    const newest = messages[messages.length - 1]?.id ?? 0;
+    if (!hasIncomingAfter(messages, me, readUpTo.current)) return;
+    readUpTo.current = newest;
+    messageApi
+      .markRead(id)
+      .then(() => {
+        refreshUnread();
+        void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
       })
-      .catch(() => active && setStatus("error"));
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible")
-        void poll().catch(() => undefined);
-    }, THREAD_POLL_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [poll]);
+      .catch(() => undefined);
+  }, [messages, me, id, refreshUnread, queryClient]);
 
   // New messages at the bottom scroll into view; loading older ones keeps the position.
   const newestId = messages[messages.length - 1]?.id ?? 0;
   useEffect(() => {
     if (stickToBottom.current) bottom.current?.scrollIntoView({ block: "end" });
-  }, [newestId]);
+  }, [newestId, pending.length]);
 
   const loadOlder = async () => {
-    if (!olderCursor) return;
+    if (!cursor) return;
     setLoadingOlder(true);
     stickToBottom.current = false;
     try {
-      const page = await messageApi.messages(id, olderCursor);
-      setMessages((current) => mergeMessages(current, page.items));
+      const page = await messageApi.messages(id, cursor);
+      setOlder((current) => mergeMessages(current, page.items));
       setOlderCursor(page.next_cursor);
     } catch (err) {
       toast.error(errorMessage(err, "Could not load older messages"));
@@ -159,10 +150,37 @@ function Thread({ initial }: Readonly<{ initial: Conversation }>) {
     }
   };
 
-  const onSent = async () => {
+  /** Optimistic send: the bubble appears now; on failure it stays, marked, with a retry. */
+  const send = async (text: string, retryKey?: number): Promise<string | null> => {
+    const key = retryKey ?? Date.now();
     stickToBottom.current = true;
-    await poll().catch(() => undefined);
+    setPending((list) =>
+      retryKey
+        ? list.map((p) => (p.key === key ? { ...p, failed: false } : p))
+        : [...list, { key, text, failed: false }],
+    );
+    try {
+      const { id: messageId } = await messageApi.send(id, text);
+      const stored: Message = { id: messageId, text, sender: me, created_at: new Date().toISOString() };
+      queryClient.setQueryData<Feed<Message>>(queryKeys.thread(id), (page) =>
+        page ? { ...page, items: [stored, ...page.items.filter((m) => m.id !== messageId)] } : page,
+      );
+      setPending((list) => list.filter((p) => p.key !== key));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.thread(id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.conversations });
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof ApiError && err.fields.text
+          ? err.fields.text
+          : errorMessage(err, "Could not send the message");
+      setPending((list) => list.map((p) => (p.key === key ? { ...p, failed: true } : p)));
+      return message;
+    }
   };
+
+  const setConversation = (next: Conversation) =>
+    queryClient.setQueryData(queryKeys.conversation(id), next);
 
   const seen = lastSeenId(messages, me, conversation.other_last_read_id);
   const { other } = conversation;
@@ -187,23 +205,23 @@ function Thread({ initial }: Readonly<{ initial: Conversation }>) {
         <BlockMenu conversation={conversation} onChange={setConversation} />
       </header>
 
-      {status === "loading" && (
+      {latest.isPending && !latest.isError && (
         <LoadingState label="Loading messages" className="block py-6">
           <BubblesSkeleton />
         </LoadingState>
       )}
-      {status === "error" && (
+      {latest.isError && !latest.data && (
         <div className="py-10">
           <ErrorState
             error={new Error("Could not load messages")}
-            onRetry={() => void onSent()}
+            onRetry={() => void latest.refetch()}
           />
         </div>
       )}
 
-      {status === "ready" && (
+      {latest.data && (
         <>
-          {olderCursor && (
+          {cursor && (
             <div className="pt-4 text-center">
               <Button
                 variant="ghost"
@@ -217,7 +235,7 @@ function Thread({ initial }: Readonly<{ initial: Conversation }>) {
               </Button>
             </div>
           )}
-          {messages.length === 0 ? (
+          {messages.length === 0 && pending.length === 0 ? (
             <EmptyState
               title="No messages yet."
               hint={`Say hello to ${other.name}.`}
@@ -236,13 +254,55 @@ function Thread({ initial }: Readonly<{ initial: Conversation }>) {
                   seen={m.id === seen}
                 />
               ))}
+              {pending.map((p) => (
+                <PendingBubble
+                  key={`pending-${p.key}`}
+                  pending={p}
+                  onRetry={() => void send(p.text, p.key)}
+                  onDiscard={() => setPending((list) => list.filter((x) => x.key !== p.key))}
+                />
+              ))}
             </ol>
           )}
           <div ref={bottom} />
-          <Composer conversation={conversation} onSent={onSent} />
+          <Composer conversation={conversation} onSend={send} />
         </>
       )}
     </section>
+  );
+}
+
+function PendingBubble({
+  pending,
+  onRetry,
+  onDiscard,
+}: Readonly<{ pending: Pending; onRetry: () => void; onDiscard: () => void }>) {
+  return (
+    <li className="flex flex-col items-end">
+      <p
+        className={cn(
+          "max-w-[85%] whitespace-pre-wrap break-words rounded-lg bg-primary px-3 py-2 leading-relaxed text-primary-foreground",
+          pending.failed ? "opacity-60 ring-1 ring-destructive" : "opacity-70",
+        )}
+      >
+        {pending.text}
+      </p>
+      <span className="mt-0.5 flex items-center gap-2 font-mono text-[10px] text-muted-foreground">
+        {pending.failed ? (
+          <>
+            <span className="text-destructive">Not sent</span>
+            <button type="button" onClick={onRetry} className="hit-area underline-offset-2 hover:underline">
+              Retry
+            </button>
+            <button type="button" onClick={onDiscard} className="hit-area underline-offset-2 hover:underline">
+              Discard
+            </button>
+          </>
+        ) : (
+          "Sending…"
+        )}
+      </span>
+    </li>
   );
 }
 
@@ -277,10 +337,13 @@ function MessageBubble({
 
 function Composer({
   conversation,
-  onSent,
-}: Readonly<{ conversation: Conversation; onSent: () => Promise<void> }>) {
+  onSend,
+}: Readonly<{
+  conversation: Conversation;
+  /** Resolves to an error message, or null once the message is stored. */
+  onSend: (text: string) => Promise<string | null>;
+}>) {
   const [text, setText] = useState("");
-  const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (conversation.blocked_by_me || conversation.blocked_me) {
@@ -295,22 +358,10 @@ function Composer({
 
   const send = async () => {
     const body = text.trim();
-    if (!body || sending) return;
-    setSending(true);
+    if (!body) return;
     setError(null);
-    try {
-      await messageApi.send(conversation.id, body);
-      setText("");
-      await onSent();
-    } catch (err) {
-      const message =
-        err instanceof ApiError && err.fields.text
-          ? err.fields.text
-          : errorMessage(err, "Could not send the message");
-      setError(message);
-    } finally {
-      setSending(false);
-    }
+    setText("");
+    setError(await onSend(body));
   };
 
   return (
@@ -363,14 +414,10 @@ function Composer({
         <Button
           type="submit"
           size="sm"
-          disabled={sending || !text.trim()}
+          disabled={!text.trim()}
           className="gap-1.5"
         >
-          {sending ? (
-            <Spinner className="h-3.5 w-3.5" />
-          ) : (
-            <SendHorizontal className="h-3.5 w-3.5" aria-hidden />
-          )}
+          <SendHorizontal className="h-3.5 w-3.5" aria-hidden />
           Send
         </Button>
       </div>

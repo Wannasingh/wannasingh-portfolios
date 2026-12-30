@@ -10,7 +10,8 @@ import { CountBadge } from "@/components/layout/icon-button";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { useCursorList } from "@/hooks/use-cursor-list";
+import { useCursorQuery } from "@/hooks/use-cursor-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { messageApi } from "@/lib/api/endpoints";
 import type { ConversationSummary } from "@/lib/api/types";
@@ -22,8 +23,11 @@ import {
 } from "@/features/messages/messages-skeleton";
 
 export default function InboxPage() {
-  const list = useCursorList((cursor, signal) =>
-    messageApi.conversations(cursor, signal),
+  // Arrives with the page (server prefetch); refreshed in the background, and every 30 s.
+  const list = useCursorQuery(
+    queryKeys.conversations,
+    (cursor, signal) => messageApi.conversations(cursor, signal),
+    { refetchInterval: 30_000 },
   );
   const sentinel = useInfiniteScroll<HTMLDivElement>(
     list.loadMore,

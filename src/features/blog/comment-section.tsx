@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAsync } from "@/hooks/use-async";
+import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { blogApi } from "@/lib/api/endpoints";
 import type { Comment } from "@/lib/api/types";
 import { plural } from "@/lib/format";
@@ -31,14 +32,24 @@ export function CommentSection({
   onCountChange: (count: number) => void;
 }>) {
   const { status, user } = useAuth();
-  const loaded = useAsync(() => blogApi.comments(postSlug), [postSlug, status]);
-  const [comments, setComments] = useState<Comment[]>([]);
+  // Arrives with the post (server prefetch, in parallel), read as the reader.
+  const query = useQuery({
+    queryKey: queryKeys.comments(postSlug),
+    queryFn: () => blogApi.comments(postSlug),
+  });
+  const loaded = {
+    status: query.data ? "success" : query.isError ? "error" : "loading",
+    data: query.data,
+    error: query.error,
+    reload: () => void query.refetch(),
+  } as const;
+  const [comments, setComments] = useState<Comment[]>(query.data ?? []);
   const [order, setOrder] = useState<CommentOrder>("oldest");
   const [replyTo, setReplyTo] = useState<number | null>(null);
 
   useEffect(() => {
-    if (loaded.status === "success") setComments(loaded.data);
-  }, [loaded.status, loaded.data]);
+    if (query.data) setComments(query.data);
+  }, [query.data]);
 
   useEffect(
     () => onCountChange(liveCount(comments)),
@@ -66,12 +77,10 @@ export function CommentSection({
 
   // The server is the source of truth: after every change the whole list (and so the
   // count) is read back from the database. The local update only bridges that round trip.
+  const { refetch } = query;
   const resync = useCallback(() => {
-    blogApi
-      .comments(postSlug)
-      .then(setComments)
-      .catch(() => undefined);
-  }, [postSlug]);
+    void refetch();
+  }, [refetch]);
 
   const applyLocal = (comment: Comment) =>
     setComments((list) =>

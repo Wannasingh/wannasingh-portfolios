@@ -13,6 +13,10 @@ import { InboxLinks } from "@/features/notifications/inbox-links";
 import { UnreadProvider } from "@/features/notifications/unread-context";
 import { AuthProvider } from "@/features/auth/auth-context";
 import { SiteTerminal } from "@/features/terminal/site-terminal";
+import { QueryProvider } from "@/components/providers/query-provider";
+import { serverGet, sessionCookie } from "@/lib/api/server";
+import { ApiError } from "@/lib/api/client";
+import type { CurrentUser, UnreadCounts } from "@/lib/api/types";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -66,11 +70,30 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({
+/**
+ * PF-30: who is signed in, read once with the first page load, so the page (badges, account
+ * icon, "liked by me") renders right away instead of asking /auth/me after the JS runs.
+ * No cookie: signed out, no call at all. API down: undefined, the browser asks itself.
+ */
+async function initialSession(): Promise<{ user?: CurrentUser | null; unread?: UnreadCounts }> {
+  if (!(await sessionCookie())) return { user: null };
+  const [me, unread] = await Promise.allSettled([
+    serverGet<{ user: CurrentUser }>("/auth/me"),
+    serverGet<UnreadCounts>("/me/unread"),
+  ]);
+  if (me.status === "rejected") {
+    const signedOut = me.reason instanceof ApiError && me.reason.status === 401;
+    return { user: signedOut ? null : undefined };
+  }
+  return { user: me.value.user, unread: unread.status === "fulfilled" ? unread.value : undefined };
+}
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const session = await initialSession();
   return (
     <html lang="en" suppressHydrationWarning>
       <body
@@ -83,8 +106,9 @@ export default function RootLayout({
           enableSystem={false}
           disableTransitionOnChange
         >
-          <AuthProvider>
-            <UnreadProvider>
+          <QueryProvider>
+          <AuthProvider initialUser={session.user}>
+            <UnreadProvider initial={session.unread}>
               <TooltipProvider delayDuration={200}>
                 <AppShell
                   bar={
@@ -106,6 +130,7 @@ export default function RootLayout({
               </TooltipProvider>
             </UnreadProvider>
           </AuthProvider>
+          </QueryProvider>
           <Toaster richColors position="bottom-right" />
         </ThemeProvider>
       </body>

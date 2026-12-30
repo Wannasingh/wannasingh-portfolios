@@ -3,7 +3,7 @@
 // PF-25: /u/<username> — a person's public profile and the posts they reposted, newest
 // repost first, as an endless list (keyset pages from the API).
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Repeat2 } from "lucide-react";
 import { BackLink } from "@/components/ui/back-link";
 import { PageColumn } from "@/components/layout/page";
@@ -11,11 +11,12 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { UserProfileSkeleton } from "@/features/profile/user-profile-skeleton";
 import { UserAvatar } from "@/components/ui/user-avatar";
-import { useAsync } from "@/hooks/use-async";
+import { useCursorQuery } from "@/hooks/use-cursor-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { ApiError } from "@/lib/api/client";
 import { userApi } from "@/lib/api/endpoints";
-import type { RepostItem, UserProfile } from "@/lib/api/types";
+import type { UserProfile } from "@/lib/api/types";
 import { formatMonthYear, formatRelative, plural } from "@/lib/format";
 import {
   PostFeedItem,
@@ -26,16 +27,21 @@ import { MessageButton } from "@/features/messages/message-button";
 export default function UserProfilePage({
   username,
 }: Readonly<{ username: string }>) {
-  const profile = useAsync(() => userApi.profile(username), [username]);
+  // Profile and first reposts arrive with the page (server prefetch, in parallel).
+  const profile = useQuery({
+    queryKey: queryKeys.user(username),
+    queryFn: () => userApi.profile(username),
+  });
   return (
     <PageColumn className="max-w-3xl">
       <BackLink href="/blog">cd ../blog</BackLink>
-      {profile.status === "loading" && (
+      {profile.isPending && !profile.isError && (
         <LoadingState label="Loading profile">
           <UserProfileSkeleton />
         </LoadingState>
       )}
-      {profile.status === "error" &&
+      {profile.isError &&
+        !profile.data &&
         (profile.error instanceof ApiError && profile.error.status === 404 ? (
           <EmptyState
             className="pt-16"
@@ -44,53 +50,19 @@ export default function UserProfilePage({
           />
         ) : (
           <div className="pt-16">
-            <ErrorState error={profile.error} onRetry={profile.reload} />
+            <ErrorState error={profile.error} onRetry={() => void profile.refetch()} />
           </div>
         ))}
-      {profile.status === "success" && <Profile profile={profile.data} />}
+      {profile.data && <Profile profile={profile.data} />}
     </PageColumn>
   );
 }
 
-type Status = "loading" | "idle" | "loading-more" | "done" | "error";
-
 function Profile({ profile }: Readonly<{ profile: UserProfile }>) {
-  const [items, setItems] = useState<RepostItem[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [status, setStatus] = useState<Status>("loading");
-  const abort = useRef<AbortController | null>(null);
-
-  const load = useCallback(
-    async (from: string | null) => {
-      abort.current?.abort();
-      const controller = new AbortController();
-      abort.current = controller;
-      setStatus(from ? "loading-more" : "loading");
-      try {
-        const page = await userApi.reposts(
-          profile.username,
-          from ?? undefined,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        setItems((list) => (from ? [...list, ...page.items] : page.items));
-        setCursor(page.next_cursor);
-        setStatus(page.next_cursor ? "idle" : "done");
-      } catch {
-        if (!controller.signal.aborted) setStatus("error");
-      }
-    },
-    [profile.username],
+  const { items, status, loadMore, reload } = useCursorQuery(
+    queryKeys.reposts(profile.username),
+    (cursor, signal) => userApi.reposts(profile.username, cursor, signal),
   );
-
-  useEffect(() => {
-    void load(null);
-    return () => abort.current?.abort();
-  }, [load]);
-
-  const loadMore = useCallback(() => {
-    if (status === "idle" && cursor) void load(cursor);
-  }, [status, cursor, load]);
   const sentinel = useInfiniteScroll<HTMLDivElement>(
     loadMore,
     status === "idle",
@@ -154,7 +126,7 @@ function Profile({ profile }: Readonly<{ profile: UserProfile }>) {
         )}
         {status === "error" && (
           <div className="py-8">
-            <ErrorState error={null} onRetry={() => void load(cursor)} />
+            <ErrorState error={null} onRetry={reload} />
           </div>
         )}
         {status === "idle" && (

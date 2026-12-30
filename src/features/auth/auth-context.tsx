@@ -40,9 +40,20 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({
   children,
-}: Readonly<{ children: React.ReactNode }>) {
-  const [status, setStatus] = useState<AuthStatus>("loading");
-  const [user, setUserState] = useState<CurrentUser | null>(null);
+  initialUser,
+}: Readonly<{
+  children: React.ReactNode;
+  /**
+   * PF-30: the session as the server saw it (root layout): a user, null for signed out, or
+   * undefined when the server could not tell (API down), which falls back to asking here.
+   */
+  initialUser?: CurrentUser | null;
+}>) {
+  const known = initialUser !== undefined;
+  const [status, setStatus] = useState<AuthStatus>(
+    !known ? "loading" : initialUser ? "authenticated" : "anonymous",
+  );
+  const [user, setUserState] = useState<CurrentUser | null>(initialUser ?? null);
   const [backendError, setBackendError] = useState<ApiError | null>(null);
 
   const refresh = useCallback(async () => {
@@ -61,8 +72,10 @@ export function AuthProvider({
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!known) void refresh();
+    // Only on mount: later changes go through login/logout/refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const login = useCallback(async (body: LoginRequest) => {
     const { user: me } = await authApi.login(body);

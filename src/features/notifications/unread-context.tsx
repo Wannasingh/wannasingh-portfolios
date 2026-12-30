@@ -32,10 +32,16 @@ const UnreadContext = createContext<UnreadValue>({
 
 export function UnreadProvider({
   children,
-}: Readonly<{ children: React.ReactNode }>) {
+  initial,
+}: Readonly<{
+  children: React.ReactNode;
+  /** PF-30: counts the server read with the page, so the badges render with it. */
+  initial?: UnreadCounts;
+}>) {
   const { status } = useAuth();
   const signedIn = status === "authenticated";
-  const [counts, setCounts] = useState<UnreadCounts>(NONE);
+  const [counts, setCounts] = useState<UnreadCounts>(initial ?? NONE);
+  const seeded = useRef(initial !== undefined);
   const inFlight = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => {
@@ -57,7 +63,9 @@ export function UnreadProvider({
       setCounts(NONE);
       return;
     }
-    refresh();
+    // Counts that came with the page are current: wait for the first poll.
+    if (seeded.current) seeded.current = false;
+    else refresh();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
     }, UNREAD_POLL_MS);

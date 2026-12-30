@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Eye, MessageSquare } from "lucide-react";
-import { useAsync } from "@/hooks/use-async";
+import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/client";
 import { blogApi } from "@/lib/api/endpoints";
 import type { PostDetail, PostLink } from "@/lib/api/types";
@@ -29,22 +30,23 @@ import { SeriesNav } from "@/features/blog/series-nav";
 import { BackLink } from "@/components/ui/back-link";
 
 export default function PostPage({ slug }: Readonly<{ slug: string }>) {
-  const { status } = useAuth();
-  // Reload when the session settles, so liked_by_me (and drafts for admins) are right.
-  const post = useAsync(
-    () => blogApi.post(slug),
-    [slug, status === "loading" ? "loading" : status],
-  );
+  // Arrives with the page, read as the reader (liked_by_me, drafts for admins); cached for
+  // back/forward.
+  const post = useQuery({
+    queryKey: queryKeys.post(slug),
+    queryFn: () => blogApi.post(slug),
+  });
 
   return (
     <PageColumn>
       <BackLink href="/blog">cd ../blog</BackLink>
-      {post.status === "loading" && (
+      {post.isPending && !post.isError && (
         <LoadingState label="Loading post">
           <PostPageSkeleton />
         </LoadingState>
       )}
-      {post.status === "error" &&
+      {post.isError &&
+        !post.data &&
         (post.error instanceof ApiError && post.error.status === 404 ? (
           <EmptyState
             title="No such post."
@@ -53,10 +55,10 @@ export default function PostPage({ slug }: Readonly<{ slug: string }>) {
           />
         ) : (
           <div className="pt-16">
-            <ErrorState error={post.error} onRetry={post.reload} />
+            <ErrorState error={post.error} onRetry={() => void post.refetch()} />
           </div>
         ))}
-      {post.status === "success" && <Article post={post.data} />}
+      {post.data && <Article post={post.data} />}
     </PageColumn>
   );
 }
