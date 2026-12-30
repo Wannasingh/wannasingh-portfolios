@@ -1,8 +1,14 @@
 //! MariaDB connection pools: one for the primary (writes, read-your-writes) and an
 //! optional one for the replica (public reads). Pools connect lazily, so the API
 //! starts even when a node is down and `/health` reports which one.
+//!
+//! Public reads go to the replica only while it answers: `watch_replica` pings it in the
+//! background, and `reader()` falls back to the primary the moment it stops answering, so a
+//! replica outage makes reads a little slower instead of failing them (PF-28).
 
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::mysql::{MySqlConnectOptions, MySqlPool, MySqlPoolOptions};
@@ -24,10 +30,17 @@ pub enum NodeStatus {
     NotConfigured,
 }
 
+/// How often the replica is checked, and how long one check may take.
+pub const REPLICA_CHECK_EVERY: Duration = Duration::from_secs(10);
+const REPLICA_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
+
 #[derive(Clone)]
 pub struct Database {
     primary: MySqlPool,
     replica: Option<MySqlPool>,
+    /// True while the last replica check succeeded. False until the first one does, so
+    /// nothing is sent to a replica that was never seen answering.
+    replica_up: Arc<AtomicBool>,
 }
 
 impl Database {
@@ -48,7 +61,38 @@ impl Database {
                 })
             })
             .transpose()?;
-        Ok(Self { primary, replica })
+        Ok(Self {
+            primary,
+            replica,
+            replica_up: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    /// Checks the replica now and then every `REPLICA_CHECK_EVERY`, for as long as the
+    /// runtime lives. Does nothing without a replica. Call once, from the composition root.
+    pub fn watch_replica(&self) {
+        let Some(replica) = self.replica.clone() else {
+            return;
+        };
+        let up = self.replica_up.clone();
+        tokio::spawn(async move {
+            let mut ticker = tokio::time::interval(REPLICA_CHECK_EVERY);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                ticker.tick().await;
+                let answering = matches!(
+                    ping_within(&replica, REPLICA_CHECK_TIMEOUT).await,
+                    NodeStatus::Up { .. }
+                );
+                if up.swap(answering, Ordering::Relaxed) != answering {
+                    if answering {
+                        tracing::info!("replica is answering: public reads use it again");
+                    } else {
+                        tracing::warn!("replica is not answering: public reads use the primary");
+                    }
+                }
+            }
+        });
     }
 
     /// Writes, and reads that must see the caller's own writes.
@@ -56,9 +100,17 @@ impl Database {
         &self.primary
     }
 
-    /// Reads that tolerate replication lag. The primary when no replica is configured.
+    /// Reads that tolerate replication lag: the replica while it answers, else the primary.
     pub fn reader(&self) -> &MySqlPool {
-        self.replica.as_ref().unwrap_or(&self.primary)
+        match &self.replica {
+            Some(replica) if self.replica_up.load(Ordering::Relaxed) => replica,
+            _ => &self.primary,
+        }
+    }
+
+    /// Whether `reader()` currently sends reads to the replica.
+    pub fn reading_from_replica(&self) -> bool {
+        self.replica.is_some() && self.replica_up.load(Ordering::Relaxed)
     }
 
     pub async fn primary_status(&self) -> NodeStatus {
@@ -116,9 +168,13 @@ fn pool(url: &str, max_connections: u32) -> Result<MySqlPool, sqlx::Error> {
 }
 
 async fn ping(pool: &MySqlPool) -> NodeStatus {
+    ping_within(pool, Duration::from_secs(3)).await
+}
+
+async fn ping_within(pool: &MySqlPool, limit: Duration) -> NodeStatus {
     let started = std::time::Instant::now();
     let result = tokio::time::timeout(
-        Duration::from_secs(3),
+        limit,
         sqlx::query_scalar::<_, i32>("SELECT 1").fetch_one(pool),
     )
     .await;
@@ -151,5 +207,44 @@ mod tests {
         )
         .is_ok());
         assert!(connect_options("postgres://nope").is_err());
+    }
+
+    const PRIMARY: &str = "mysql://nobody:nothing@127.0.0.1:9/primary";
+    const DEAD_REPLICA: &str = "mysql://nobody:nothing@127.0.0.1:9/replica";
+
+    #[tokio::test]
+    async fn reads_use_the_primary_until_the_replica_has_answered() {
+        let db = Database::connect_lazy(PRIMARY, Some(DEAD_REPLICA), 1).unwrap();
+        assert!(!db.reading_from_replica());
+        assert!(std::ptr::eq(db.reader(), db.primary()));
+    }
+
+    #[tokio::test]
+    async fn a_replica_that_never_answers_keeps_reads_on_the_primary() {
+        let db = Database::connect_lazy(PRIMARY, Some(DEAD_REPLICA), 1).unwrap();
+        db.watch_replica();
+        // The first check runs at once; a refused connection fails well within this.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(!db.reading_from_replica());
+        assert!(std::ptr::eq(db.reader(), db.primary()));
+    }
+
+    #[tokio::test]
+    async fn without_a_replica_everything_reads_the_primary() {
+        let db = Database::connect_lazy(PRIMARY, None, 1).unwrap();
+        db.watch_replica();
+        assert!(!db.reading_from_replica());
+        assert!(std::ptr::eq(db.reader(), db.primary()));
+        assert_eq!(db.replica_status().await, NodeStatus::NotConfigured);
+    }
+
+    #[tokio::test]
+    async fn the_flag_switches_reads_to_the_replica_and_back() {
+        let db = Database::connect_lazy(PRIMARY, Some(DEAD_REPLICA), 1).unwrap();
+        db.replica_up.store(true, Ordering::Relaxed);
+        assert!(db.reading_from_replica());
+        assert!(!std::ptr::eq(db.reader(), db.primary()));
+        db.replica_up.store(false, Ordering::Relaxed);
+        assert!(std::ptr::eq(db.reader(), db.primary()));
     }
 }
