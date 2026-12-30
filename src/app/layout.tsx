@@ -16,7 +16,7 @@ import { SiteTerminal } from "@/features/terminal/site-terminal";
 import { QueryProvider } from "@/components/providers/query-provider";
 import { serverGet, sessionCookie } from "@/lib/api/server";
 import { ApiError } from "@/lib/api/client";
-import type { CurrentUser, UnreadCounts } from "@/lib/api/types";
+import type { CurrentUser, InitialSession, UnreadCounts } from "@/lib/api/types";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -71,11 +71,13 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * PF-30: who is signed in, read once with the first page load, so the page (badges, account
- * icon, "liked by me") renders right away instead of asking /auth/me after the JS runs.
- * No cookie: signed out, no call at all. API down: undefined, the browser asks itself.
+ * PF-30: who is signed in, read on the server with the first page load and streamed to the
+ * browser (never awaited here, so it does not hold back the page). The account icon and
+ * badges fill in as soon as it arrives, with no /auth/me round trip from the browser.
+ * No cookie: signed out, no call at all. API down: user undefined, the browser asks itself.
+ * Never rejects.
  */
-async function initialSession(): Promise<{ user?: CurrentUser | null; unread?: UnreadCounts }> {
+async function initialSession(): Promise<InitialSession> {
   if (!(await sessionCookie())) return { user: null };
   const [me, unread] = await Promise.allSettled([
     serverGet<{ user: CurrentUser }>("/auth/me"),
@@ -88,12 +90,12 @@ async function initialSession(): Promise<{ user?: CurrentUser | null; unread?: U
   return { user: me.value.user, unread: unread.status === "fulfilled" ? unread.value : undefined };
 }
 
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await initialSession();
+  const session = initialSession();
   return (
     <html lang="en" suppressHydrationWarning>
       <body
@@ -107,8 +109,8 @@ export default async function RootLayout({
           disableTransitionOnChange
         >
           <QueryProvider>
-          <AuthProvider initialUser={session.user}>
-            <UnreadProvider initial={session.unread}>
+          <AuthProvider session={session}>
+            <UnreadProvider session={session}>
               <TooltipProvider delayDuration={200}>
                 <AppShell
                   bar={

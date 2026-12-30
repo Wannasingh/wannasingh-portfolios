@@ -395,3 +395,10 @@ export interface UploadResult {
 export interface ApiErrorBody {
   error: { code: string; message: string; fields?: Record<string, string> };
 }
+
+/** PF-30: the session the server read with the first page load (see app/layout.tsx). */
+export interface InitialSession {
+  /** null: signed out; undefined: the server could not tell (the browser asks). */
+  user?: CurrentUser | null;
+  unread?: UnreadCounts;
+}

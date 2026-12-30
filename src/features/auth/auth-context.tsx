@@ -9,12 +9,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { authApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
 import type {
   CurrentUser,
+  InitialSession,
   LoginRequest,
   RegisterRequest,
   Role,
@@ -40,29 +42,30 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({
   children,
-  initialUser,
+  session,
 }: Readonly<{
   children: React.ReactNode;
   /**
-   * PF-30: the session as the server saw it (root layout): a user, null for signed out, or
-   * undefined when the server could not tell (API down), which falls back to asking here.
+   * PF-30: the session as the server saw it, streamed from the root layout. Without it, or
+   * when the server could not tell (API down), this asks /auth/me itself.
    */
-  initialUser?: CurrentUser | null;
+  session?: Promise<InitialSession>;
 }>) {
-  const known = initialUser !== undefined;
-  const [status, setStatus] = useState<AuthStatus>(
-    !known ? "loading" : initialUser ? "authenticated" : "anonymous",
-  );
-  const [user, setUserState] = useState<CurrentUser | null>(initialUser ?? null);
+  const [status, setStatus] = useState<AuthStatus>("loading");
+  const [user, setUserState] = useState<CurrentUser | null>(null);
+  /** Set once the session was set here (sign-in, refresh), so the streamed one is stale. */
+  const touched = useRef(false);
   const [backendError, setBackendError] = useState<ApiError | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const { user: me } = await authApi.me();
+      touched.current = true;
       setUserState(me);
       setStatus("authenticated");
       setBackendError(null);
     } catch (err) {
+      touched.current = true;
       setUserState(null);
       setStatus("anonymous");
       setBackendError(
@@ -72,13 +75,30 @@ export function AuthProvider({
   }, []);
 
   useEffect(() => {
-    if (!known) void refresh();
-    // Only on mount: later changes go through login/logout/refresh.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!session) {
+      void refresh();
+      return;
+    }
+    let live = true;
+    void session.then((s) => {
+      if (!live) return;
+      if (s.user === undefined) {
+        void refresh();
+        return;
+      }
+      // Only if nothing (sign-in, refresh) changed the session meanwhile.
+      if (touched.current) return;
+      setUserState(s.user ?? null);
+      setStatus(s.user ? "authenticated" : "anonymous");
+    });
+    return () => {
+      live = false;
+    };
+  }, [session, refresh]);
 
   const login = useCallback(async (body: LoginRequest) => {
     const { user: me } = await authApi.login(body);
+    touched.current = true;
     setUserState(me);
     setStatus("authenticated");
     setBackendError(null);
@@ -87,6 +107,7 @@ export function AuthProvider({
 
   const register = useCallback(async (body: RegisterRequest) => {
     const { user: me } = await authApi.register(body);
+    touched.current = true;
     setUserState(me);
     setStatus("authenticated");
     setBackendError(null);
@@ -102,6 +123,7 @@ export function AuthProvider({
   }, []);
 
   const setUser = useCallback((next: CurrentUser) => {
+    touched.current = true;
     setUserState(next);
     setStatus("authenticated");
   }, []);

@@ -15,7 +15,7 @@ import {
 } from "react";
 import { useAuth } from "@/features/auth/auth-context";
 import { notificationApi } from "@/lib/api/endpoints";
-import type { UnreadCounts } from "@/lib/api/types";
+import type { InitialSession, UnreadCounts } from "@/lib/api/types";
 
 export const UNREAD_POLL_MS = 30_000;
 
@@ -32,16 +32,17 @@ const UnreadContext = createContext<UnreadValue>({
 
 export function UnreadProvider({
   children,
-  initial,
+  session,
 }: Readonly<{
   children: React.ReactNode;
-  /** PF-30: counts the server read with the page, so the badges render with it. */
-  initial?: UnreadCounts;
+  /** PF-30: counts the server read with the first page load (streamed, see app/layout). */
+  session?: Promise<InitialSession>;
 }>) {
   const { status } = useAuth();
   const signedIn = status === "authenticated";
-  const [counts, setCounts] = useState<UnreadCounts>(initial ?? NONE);
-  const seeded = useRef(initial !== undefined);
+  const [counts, setCounts] = useState<UnreadCounts>(NONE);
+  // The first sign-in of the page uses the server's counts instead of polling at once.
+  const seed = useRef(session);
   const inFlight = useRef<AbortController | null>(null);
 
   const refresh = useCallback(() => {
@@ -63,9 +64,13 @@ export function UnreadProvider({
       setCounts(NONE);
       return;
     }
-    // Counts that came with the page are current: wait for the first poll.
-    if (seeded.current) seeded.current = false;
-    else refresh();
+    const seeded = seed.current;
+    seed.current = undefined;
+    if (seeded) {
+      void seeded.then((s) => (s.unread ? setCounts(s.unread) : refresh()));
+    } else {
+      refresh();
+    }
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") refresh();
     }, UNREAD_POLL_MS);
