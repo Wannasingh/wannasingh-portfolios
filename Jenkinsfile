@@ -338,7 +338,17 @@ pipeline {
                              project: 'portfolio-prod', port: '3020', compose: 'docker-compose.prod.yml',
                              sshCred: 'singapore-ssh-key', infisicalCred: 'portfolio-infisical-prod')
                 }
-                sh 'curl -fsS --max-time 15 -o /dev/null "$PRODUCTION_URL/api/v1/health"'
+                // The deploy restarts the tunnel; Cloudflare answers 530 until it has re-registered.
+                sh '''
+                    set -eu
+                    for _ in $(seq 1 18); do
+                        if curl -fsS --max-time 15 -o /dev/null "$PRODUCTION_URL/api/v1/health"; then
+                            echo "Public health OK: $PRODUCTION_URL"; exit 0
+                        fi
+                        sleep 5
+                    done
+                    echo "Public health check failed for 90 s: $PRODUCTION_URL"; exit 1
+                '''
             }
         }
 
