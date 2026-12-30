@@ -4,7 +4,7 @@
 // Opening the page marks what it shows as read (up to the newest id loaded), so a
 // notification that arrives meanwhile stays unread.
 
-import Link from "next/link";
+import { PrefetchLink } from "@/components/ui/prefetch-link";
 import { useEffect, useRef, useState } from "react";
 import { Bell, CheckCheck } from "lucide-react";
 import { PageColumn, PageHeader } from "@/components/layout/page";
@@ -189,12 +189,12 @@ function NotificationRow({
     </div>
   );
   return href ? (
-    <Link
+    <PrefetchLink
       href={href}
       className="block rounded-sm transition-colors hover:bg-muted/40"
     >
       {body}
-    </Link>
+    </PrefetchLink>
   ) : (
     body
   );

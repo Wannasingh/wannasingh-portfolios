@@ -3,7 +3,7 @@
 // PF-14: /messages — your conversations, most recent first, endless list. A conversation
 // appears here once it has a message; start one from someone's profile (/u/<username>).
 
-import Link from "next/link";
+import { PrefetchLink } from "@/components/ui/prefetch-link";
 import { MessageCircle } from "lucide-react";
 import { PageColumn, PageHeader } from "@/components/layout/page";
 import { CountBadge } from "@/components/layout/icon-button";
@@ -101,7 +101,7 @@ function ConversationRow({
 }: Readonly<{ conversation: ConversationSummary }>) {
   const unread = c.unread > 0;
   return (
-    <Link
+    <PrefetchLink
       href={`/messages/${c.id}`}
       className="flex items-center gap-3 rounded-sm py-4 transition-colors hover:bg-muted/40"
     >
@@ -143,6 +143,6 @@ function ConversationRow({
         </span>
         {unread && <span className="sr-only">{c.unread} unread</span>}
       </span>
-    </Link>
+    </PrefetchLink>
   );
 }
