@@ -22,8 +22,10 @@ cd "$DEPLOY_DIR"
 WEB_ENV="$(mktemp)"
 API_ENV="$(mktemp)"
 TUN_ENV="$(mktemp)"
+RMQ_ALL="$(mktemp)"
+RMQ_ENV="$(mktemp)"
 cleanup() {
-  rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV"
+  rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV" "$RMQ_ALL" "$RMQ_ENV"
   docker logout "$REGISTRY" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -47,9 +49,14 @@ export_path /R2 >>"$API_ENV"
 export_path /Mail >>"$WEB_ENV"
 # The tunnel connector token goes to the tunnel container only (PF-32).
 export_path /Tunnel >"$TUN_ENV"
+# PF-11: the broker gets its own user and password; the API gets only AMQP_URL.
+export_path /RabbitMQ >"$RMQ_ALL"
 unset INFISICAL_TOKEN
+grep -E '^RABBITMQ_DEFAULT_(USER|PASS)=' "$RMQ_ALL" >"$RMQ_ENV" || true
+grep -E '^AMQP_URL=' "$RMQ_ALL" >>"$API_ENV" || true
+rm -f "$RMQ_ALL"
 
-for key in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+for key in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY AMQP_URL; do
   grep -q "^$key=" "$API_ENV" || { echo "deploy: $key is missing in Infisical env $TARGET_ENV" >&2; exit 1; }
 done
 if grep -qE '^(R2_|web=)' "$WEB_ENV"; then
@@ -68,23 +75,30 @@ if grep -v -e '^TUNNEL_TOKEN=' -e '^[[:space:]]*$' "$TUN_ENV" | grep -q .; then
   echo "deploy: /Tunnel must hold only TUNNEL_TOKEN; refusing" >&2
   exit 1
 fi
+for key in RABBITMQ_DEFAULT_USER RABBITMQ_DEFAULT_PASS; do
+  grep -q "^$key=" "$RMQ_ENV" || { echo "deploy: $key is missing in Infisical env $TARGET_ENV /RabbitMQ" >&2; exit 1; }
+done
+if grep -qE '^(AMQP_URL|RABBITMQ_)' "$WEB_ENV"; then
+  echo "deploy: RabbitMQ credentials found in the Next.js env file; refusing" >&2
+  exit 1
+fi
 grep -q '^TUNNEL_TOKEN=' "$TUN_ENV" || { echo "deploy: TUNNEL_TOKEN is missing in Infisical env $TARGET_ENV /Tunnel" >&2; exit 1; }
 grep -q '^CLOUDFLARE_EMAIL_TOKEN=' "$WEB_ENV" || echo "deploy: warning: /Mail has no CLOUDFLARE_EMAIL_TOKEN; the contact form will answer 503" >&2
 
 if [[ "$TARGET_ENV" == staging ]]; then
-  export STAGING_ENV_FILE="$WEB_ENV" STAGING_API_ENV_FILE="$API_ENV" STAGING_TUNNEL_ENV_FILE="$TUN_ENV"
+  export STAGING_ENV_FILE="$WEB_ENV" STAGING_API_ENV_FILE="$API_ENV" STAGING_TUNNEL_ENV_FILE="$TUN_ENV" STAGING_RABBITMQ_ENV_FILE="$RMQ_ENV"
 else
-  export PRODUCTION_ENV_FILE="$WEB_ENV" PRODUCTION_API_ENV_FILE="$API_ENV" PRODUCTION_TUNNEL_ENV_FILE="$TUN_ENV"
+  export PRODUCTION_ENV_FILE="$WEB_ENV" PRODUCTION_API_ENV_FILE="$API_ENV" PRODUCTION_TUNNEL_ENV_FILE="$TUN_ENV" PRODUCTION_RABBITMQ_ENV_FILE="$RMQ_ENV"
 fi
 export PORTFOLIO_IMAGE API_IMAGE
 
 printf '%s' "$DOCKER_PSW" | docker login "$REGISTRY" --username "$DOCKER_USR" --password-stdin >/dev/null
 unset DOCKER_PSW
 
-docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull redis api portfolio tunnel
-docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans redis api portfolio tunnel
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml pull redis rabbitmq api portfolio tunnel
+docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml up -d --wait --remove-orphans redis rabbitmq api portfolio tunnel
 # Containers have read their env files; remove them now rather than at exit.
-rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV"
+rm -f "$WEB_ENV" "$API_ENV" "$TUN_ENV" "$RMQ_ENV"
 
 if curl -fsS --max-time 10 "http://127.0.0.1:$WEB_PORT/api/v1/health" >/dev/null; then
   echo "API health OK through Next.js on :$WEB_PORT"

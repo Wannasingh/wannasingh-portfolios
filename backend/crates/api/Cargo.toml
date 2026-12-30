@@ -34,8 +34,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 http-body-util = "0.1.5"
 insta = { version = "1.49.0", features = ["json", "redactions"] }
+lapin = { version = "4", default-features = false, features = ["tokio"] }
 rstest = "0.29.1"
 serde_json.workspace = true
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "mysql"] }
