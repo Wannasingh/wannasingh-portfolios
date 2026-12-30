@@ -3,6 +3,7 @@
 # the Jenkins deploy runs `infisical export` into 0600 files under /tmp and removes them afterwards.
 #   PRODUCTION_ENV_FILE     <- path /                          (Next.js)
 #   PRODUCTION_API_ENV_FILE <- paths /, /Google_Auth and /R2   (Rust API only)
+#   PRODUCTION_TUNNEL_ENV_FILE <- path /Tunnel (TUNNEL_TOKEN; the tunnel container only)
 # Database: Galera sg_osaka through the host socket (the firewall rejects container TCP to 3306):
 #   MARIADB_URL=mariadb://portfolio_app:<hex>@localhost/wannasingh_portfolio?socket=/run/mysqld/mysqld.sock
 services:
@@ -41,7 +42,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    # Loopback only: host nginx proxies wannasingh.dev to it.
+    # Loopback only (health checks from the host); the public route is the tunnel below.
     ports:
       - "127.0.0.1:3020:3000"
     env_file:
@@ -65,3 +66,27 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # PF-32: Cloudflare Tunnel `wannasingh-prod` (remotely managed). Its public hostnames
+  # (wannasingh.dev and www.wannasingh.dev) point at http://portfolio:3000 on this compose network, so nothing listens on
+  # a public port. The connector token is TUNNEL_TOKEN from Infisical /Tunnel.
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    container_name: wannasingh-tunnel-production
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    depends_on:
+      portfolio:
+        condition: service_healthy
+    env_file:
+      - ${PRODUCTION_TUNNEL_ENV_FILE:?set by the Jenkins deploy from infisical export}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "20m"
+        max-file: "3"
