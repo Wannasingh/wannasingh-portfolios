@@ -1,0 +1,33 @@
+# PF-34: the connector for the `wannasingh-ci` Cloudflare tunnel, on Osaka.
+#
+# The tunnel has one public route: ci-hooks.wannasingh.dev, path ^/github-webhook/$, to
+# Jenkins at http://100.67.223.61:8081 (Osaka's Tailscale address; Jenkins publishes 8081
+# there). Every other path gets the tunnel's 404, and a Cloudflare custom rule blocks any
+# request to that host that is not POST /github-webhook/ from GitHub's hook ranges. Jenkins
+# checks each delivery's signature (GitHub plugin shared secret). This container is not on
+# Learian's learian-ci network; it reaches Jenkins through the host like any Tailscale peer.
+#
+# Started by scripts/ci/start-ci-hooks.sh, which passes TUNNEL_TOKEN (Infisical staging
+# /CI_Hooks) in a 0600 file that is deleted once the container has read it.
+
+name: wannasingh-ci-hooks
+
+services:
+  ci-hooks:
+    image: cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    container_name: wannasingh-ci-hooks
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    env_file:
+      - ${CI_HOOKS_ENV_FILE:?set by scripts/ci/start-ci-hooks.sh}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
