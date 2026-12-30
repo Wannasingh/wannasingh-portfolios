@@ -91,7 +91,7 @@ async fn wait_until_migrated(url: &str) {
             .fetch_one(&pool)
             .await;
             if let Ok(n) = routines {
-                assert!(n >= 62, "only {n} procedures after the init scripts");
+                assert!(n >= 64, "only {n} procedures after the init scripts");
                 return;
             }
         }

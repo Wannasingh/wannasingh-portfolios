@@ -8,7 +8,8 @@ use portfolio_domain::post_media::{MediaInput, MediaItemKind};
 use portfolio_domain::{FieldErrors, Role};
 
 use super::{featured_order, BlogService, CommentInput, PostFilter, Repost};
-use crate::error::AppError;
+use crate::error::{AppError, InfraError};
+use crate::jobs::{Job, JobHandler, JobQueue};
 use crate::test_support::{
     at, category, comment, media, media_key, profile, record, series, session, summary, BlogState,
     StubBlog, StubStorage,
@@ -541,6 +542,97 @@ async fn edits_and_deletes_remove_uploads_nothing_uses_any_more() {
     );
     assert_eq!(repo.calls("delete_post"), ["delete_post 2"]);
     assert!(not_found(blog.delete_post(&admin, 2).await));
+}
+
+/// Records what it is given; refuses everything when `refuse` is set.
+#[derive(Default)]
+struct StubQueue {
+    jobs: std::sync::Mutex<Vec<Job>>,
+    refuse: bool,
+}
+
+#[async_trait::async_trait]
+impl JobQueue for StubQueue {
+    async fn enqueue(&self, job: &Job) -> Result<(), InfraError> {
+        if self.refuse {
+            return Err(InfraError::new("queue", "broker down"));
+        }
+        self.jobs.lock().expect("lock").push(job.clone());
+        Ok(())
+    }
+}
+
+fn gallery() -> (BlogState, String, String) {
+    let (a, c) = (media_key(0xa), media_key(0xc));
+    let mut post = record(2, PostStatus::Draft);
+    post.summary.media = vec![media(MediaItemKind::Image, &format!("/media/{a}"))];
+    post.content = format!("Body ![](/media/{c})");
+    let mut state = BlogState {
+        referenced: vec![c.clone()],
+        ..BlogState::default()
+    };
+    state.posts.insert(2, post);
+    (state, a, c)
+}
+
+#[tokio::test]
+async fn with_a_queue_the_clean_up_is_queued_and_the_handler_runs_it_later() {
+    let (state, a, c) = gallery();
+    let storage = Arc::new(StubStorage::default());
+    let queue = Arc::new(StubQueue::default());
+    let blog = BlogService::new(Arc::new(StubBlog::with(state)))
+        .with_media(Some(storage.clone()))
+        .with_jobs(Some(queue.clone()));
+    blog.delete_post(&session(ADMIN, Role::Admin), 2)
+        .await
+        .expect("delete");
+    assert!(
+        storage.deleted().is_empty(),
+        "nothing deleted during the request"
+    );
+    let jobs = queue.jobs.lock().expect("lock").clone();
+    assert_eq!(jobs.len(), 1);
+    let Job::ReleaseMedia { keys } = &jobs[0];
+    let mut names: Vec<&str> = keys.iter().map(|k| k.as_str()).collect();
+    names.sort_unstable();
+    let mut want = [a.as_str(), c.as_str()];
+    want.sort_unstable();
+    assert_eq!(names, want);
+    assert_eq!(jobs[0].kind(), "release_media");
+
+    blog.handle(&jobs[0]).await.expect("job");
+    assert_eq!(
+        storage.deleted(),
+        [a],
+        "the job skips what is still referenced"
+    );
+}
+
+#[tokio::test]
+async fn a_refusing_queue_falls_back_to_cleaning_up_now() {
+    let (state, a, _) = gallery();
+    let storage = Arc::new(StubStorage::default());
+    let blog = BlogService::new(Arc::new(StubBlog::with(state)))
+        .with_media(Some(storage.clone()))
+        .with_jobs(Some(Arc::new(StubQueue {
+            refuse: true,
+            ..StubQueue::default()
+        })));
+    blog.delete_post(&session(ADMIN, Role::Admin), 2)
+        .await
+        .expect("delete");
+    assert_eq!(storage.deleted(), [a]);
+}
+
+#[tokio::test]
+async fn nothing_is_queued_without_a_bucket_or_without_dropped_uploads() {
+    let (state, _, _) = gallery();
+    let queue = Arc::new(StubQueue::default());
+    let blog = BlogService::new(Arc::new(StubBlog::with(state))).with_jobs(Some(queue.clone()));
+    blog.delete_post(&session(ADMIN, Role::Admin), 2)
+        .await
+        .expect("delete");
+    assert!(queue.jobs.lock().expect("lock").is_empty());
 }
 
 #[test]

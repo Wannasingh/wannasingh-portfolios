@@ -8,6 +8,7 @@ use portfolio_application::moderation::ModerationService;
 use portfolio_application::notifications::NotificationService;
 use portfolio_infrastructure::Database;
 
+use crate::cache::CacheLayer;
 use crate::session::CookieSettings;
 use crate::throttle::LoginThrottle;
 
@@ -23,6 +24,8 @@ pub struct AppState {
     pub health: Arc<dyn HealthProbe>,
     pub cookies: CookieSettings,
     pub login_throttle: LoginThrottle,
+    /// PF-10 response cache for public reads; `None` when REDIS_URL is not set.
+    pub cache: Option<CacheLayer>,
 }
 
 /// What `/health` asks about. A trait so tests can run without a database.

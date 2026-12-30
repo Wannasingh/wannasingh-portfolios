@@ -8,7 +8,8 @@ import { useDeferredValue, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Flag, Plus, Star, X } from "lucide-react";
 import { toast } from "sonner";
-import { useAsync } from "@/hooks/use-async";
+import { useApiQuery, useBlogChanged } from "@/hooks/use-api-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { adminBlogApi, blogApi } from "@/lib/api/endpoints";
 import { errorMessage } from "@/lib/api/client";
 import type { AdminPost, PostStatus } from "@/lib/api/types";
@@ -54,20 +55,18 @@ export default function PostsAdminPage() {
   const [saving, setSaving] = useState(false);
   const q = useDeferredValue(query.trim());
 
-  const posts = useAsync(
-    () =>
-      adminBlogApi.posts({
-        status: status ?? undefined,
-        category: category ?? undefined,
-        q: q || undefined,
-      }),
-    [status, category, q],
-  );
+  const filter = {
+    status: status ?? undefined,
+    category: category ?? undefined,
+    q: q || undefined,
+  };
+  const posts = useApiQuery(queryKeys.adminPosts(filter), () => adminBlogApi.posts(filter));
   // Every post, unfiltered: the carousel is set from the whole list.
-  const all = useAsync(() => adminBlogApi.posts());
-  const categories = useAsync(() => blogApi.categories());
-  const series = useAsync(() => blogApi.series());
-  const reports = useAsync(() => adminBlogApi.openReports());
+  const all = useApiQuery(queryKeys.adminPosts({}), () => adminBlogApi.posts());
+  const categories = useApiQuery(queryKeys.adminCategories, () => blogApi.categories());
+  const series = useApiQuery(queryKeys.adminSeries, () => blogApi.series());
+  const reports = useApiQuery(queryKeys.adminOpenReports, () => adminBlogApi.openReports());
+  const changed = useBlogChanged();
 
   const featured = all.status === "success" ? carouselOrder(all.data) : [];
   const live = featured.filter((p) => p.status === "published");
@@ -77,8 +76,7 @@ export default function PostsAdminPage() {
     setSaving(true);
     try {
       await adminBlogApi.setFeatured(next);
-      all.reload();
-      posts.reload();
+      changed();
       toast.success(message);
     } catch (error) {
       toast.error(errorMessage(error, "Could not change the carousel"));
@@ -294,15 +292,14 @@ export default function PostsAdminPage() {
           <CategoriesPanel
             categories={categories.data}
             onChange={() => {
-              categories.reload();
-              posts.reload();
+              changed();
             }}
           />
         </div>
       )}
       {series.status === "success" && (
         <div className="mt-14">
-          <SeriesPanel series={series.data} onChange={series.reload} />
+          <SeriesPanel series={series.data} onChange={changed} />
         </div>
       )}
     </PageColumn>

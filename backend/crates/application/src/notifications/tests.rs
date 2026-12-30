@@ -93,6 +93,10 @@ async fn each_person_sees_only_their_own_newest_first_in_pages() {
     let rest = svc.list(&me, Some("2"), Some(10)).await.unwrap();
     assert_eq!(rest.items.iter().map(|n| n.id).collect::<Vec<_>>(), [1]);
     assert_eq!(rest.next_cursor, None);
+    // Exactly a full page left: no cursor to an empty page.
+    let exact = svc.list(&me, Some("3"), Some(2)).await.unwrap();
+    assert_eq!(exact.items.iter().map(|n| n.id).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(exact.next_cursor, None);
     assert!(matches!(
         svc.list(&me, Some("-1"), None).await.unwrap_err(),
         AppError::Validation(_)
