@@ -26,6 +26,8 @@ const CONNECTION_ERROR_CODES = new Set(['ECONNREFUSED', 'ETIMEDOUT', 'EHOSTUNREA
 const globalForDb = globalThis as unknown as {
   mariadbPrimary?: Pool;
   mariadbReplica?: Pool | null;
+  /** Epoch ms until which the replica is skipped after a connection error. */
+  mariadbReplicaDownUntil?: number;
 };
 
 export function parseMariaDbUrl(url: string): PoolOptions {
@@ -107,6 +109,13 @@ function getReplica(): Pool | null {
   return globalForDb.mariadbReplica;
 }
 
+/** After a replica connection error, reads skip it this long instead of waiting on it again. */
+export const REPLICA_RETRY_AFTER_MS = 30_000;
+
+function replicaSkipped(now: number): boolean {
+  return (globalForDb.mariadbReplicaDownUntil ?? 0) > now;
+}
+
 function isConnectionError(err: unknown): boolean {
   const code = (err as { code?: string }).code;
   return !!code && CONNECTION_ERROR_CODES.has(code);
@@ -119,7 +128,7 @@ export async function queryRows<T extends RowDataPacket = RowDataPacket>(
   target: Target = 'replica'
 ): Promise<T[]> {
   const start = Date.now();
-  const replica = target === 'replica' ? getReplica() : null;
+  const replica = target === 'replica' && !replicaSkipped(start) ? getReplica() : null;
   try {
     if (replica) {
       try {
@@ -128,7 +137,10 @@ export async function queryRows<T extends RowDataPacket = RowDataPacket>(
         return rows;
       } catch (err) {
         if (!isConnectionError(err)) throw err;
-        console.warn('WARNING: MariaDB read replica is unreachable, using the primary', { code: (err as { code?: string }).code });
+        // Remember it, so the next reads go straight to the primary instead of each waiting
+        // for the connect timeout (that made every staging page 5-10 s slower).
+        globalForDb.mariadbReplicaDownUntil = Date.now() + REPLICA_RETRY_AFTER_MS;
+        console.warn('WARNING: MariaDB read replica is unreachable, using the primary for 30 s', { code: (err as { code?: string }).code });
       }
     }
     const [rows] = await getPrimary().query<T[]>(sql, params);
@@ -166,4 +178,5 @@ export async function closeDb(): Promise<void> {
   await globalForDb.mariadbReplica?.end();
   globalForDb.mariadbPrimary = undefined;
   globalForDb.mariadbReplica = undefined;
+  globalForDb.mariadbReplicaDownUntil = undefined;
 }

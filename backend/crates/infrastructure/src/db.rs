@@ -117,8 +117,11 @@ impl Database {
         ping(&self.primary).await
     }
 
+    /// The replica's state. While the background check finds it down, this answers at once
+    /// instead of waiting for another ping to time out (health stays fast during an outage).
     pub async fn replica_status(&self) -> NodeStatus {
         match &self.replica {
+            Some(_) if !self.replica_up.load(Ordering::Relaxed) => NodeStatus::Down,
             Some(pool) => ping(pool).await,
             None => NodeStatus::NotConfigured,
         }
@@ -236,6 +239,20 @@ mod tests {
         assert!(!db.reading_from_replica());
         assert!(std::ptr::eq(db.reader(), db.primary()));
         assert_eq!(db.replica_status().await, NodeStatus::NotConfigured);
+    }
+
+    #[tokio::test]
+    async fn a_replica_known_to_be_down_is_reported_without_another_ping() {
+        // Unroutable: a real ping would hang until its timeout.
+        let db = Database::connect_lazy(
+            PRIMARY,
+            Some("mysql://nobody:nothing@10.255.255.1:3306/r"),
+            1,
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(db.replica_status().await, NodeStatus::Down);
+        assert!(started.elapsed() < Duration::from_millis(500));
     }
 
     #[tokio::test]

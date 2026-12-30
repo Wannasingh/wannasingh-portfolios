@@ -99,12 +99,15 @@ mod tests {
     #[tokio::test]
     async fn stores_and_bumps() {
         let c = MemoryCache::new();
+        assert_eq!(c.len(), 0);
+        assert!(c.is_empty());
         assert_eq!(c.generation().await, Some(0));
         c.put("a", b"1", Duration::from_secs(1)).await;
+        c.put("b", b"2", Duration::from_secs(1)).await;
         assert_eq!(c.get("a").await.as_deref(), Some(&b"1"[..]));
         c.bump_generation().await;
         assert_eq!(c.generation().await, Some(1));
-        assert_eq!(c.len(), 1);
+        assert_eq!(c.len(), 2);
     }
 
     #[tokio::test]
