@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PrefetchLink } from "@/components/ui/prefetch-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { postHref } from "@/features/blog/category-color";
 import { PostCover } from "@/features/blog/post-cover";
@@ -12,12 +12,12 @@ export function PostFeedItem({ post }: Readonly<{ post: PostSummary }>) {
       <div className="min-w-0 flex-1">
         <PostKicker post={post} />
         <h3 className="mt-2.5 text-[17px] font-normal leading-snug text-foreground sm:text-[19px]">
-          <Link
+          <PrefetchLink
             href={postHref(post)}
             className="decoration-muted-foreground/40 underline-offset-4 after:absolute after:inset-0 after:content-[''] group-hover:underline"
           >
             {post.title}
-          </Link>
+          </PrefetchLink>
         </h3>
         {post.description && (
           <p className="mt-2 line-clamp-2 leading-relaxed text-muted-foreground">

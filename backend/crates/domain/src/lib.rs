@@ -5,6 +5,7 @@
 
 pub mod blog;
 pub mod media;
+pub mod messaging;
 pub mod moderation;
 pub mod post_media;
 pub mod user;

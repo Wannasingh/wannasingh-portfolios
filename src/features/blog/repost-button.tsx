@@ -11,12 +11,20 @@ const fromRepost = (s: RepostState): ToggleState => ({
 });
 
 /** Repost a post to your profile (/u/<username>); the count is the database's. */
-export function RepostButton({ slug, initial }: Readonly<{ slug: string; initial: RepostState }>) {
+export function RepostButton({
+  slug,
+  initial,
+  onChange,
+}: Readonly<{ slug: string; initial: RepostState; onChange?: (state: RepostState) => void }>) {
+  const stored = (state: RepostState) => {
+    onChange?.(state);
+    return fromRepost(state);
+  };
   return (
     <CountToggle
       initial={fromRepost(initial)}
-      turnOn={() => blogApi.repost(slug).then(fromRepost)}
-      turnOff={() => blogApi.unrepost(slug).then(fromRepost)}
+      turnOn={() => blogApi.repost(slug).then(stored)}
+      turnOff={() => blogApi.unrepost(slug).then(stored)}
       icon={Repeat2}
       label="repost"
       offLabel="Undo repost"

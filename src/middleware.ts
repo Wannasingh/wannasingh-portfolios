@@ -16,5 +16,13 @@ export function middleware(request: NextRequest) {
 
 export const config = {
   // /admin/login stays open: it only explains how admins sign in.
-  matcher: ["/admin", "/admin/((?!login$).*)", "/account", "/account/:path*"],
+  matcher: [
+    "/admin",
+    "/admin/((?!login$).*)",
+    "/account",
+    "/account/:path*",
+    "/messages",
+    "/messages/:path*",
+    "/notifications",
+  ],
 };

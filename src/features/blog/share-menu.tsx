@@ -54,11 +54,14 @@ export function ShareMenu({
   title,
   path,
   initialCount,
+  onCount,
 }: Readonly<{
   slug: string;
   title: string;
   path: string;
   initialCount: number;
+  /** The stored total after a share, for the caller's cache. */
+  onCount?: (count: number) => void;
 }>) {
   const [count, setCount] = useState(initialCount);
   const [url, setUrl] = useState("");
@@ -76,7 +79,10 @@ export function ShareMenu({
   function record(channel: ShareChannel) {
     blogApi
       .share(slug, channel)
-      .then((state) => setCount(state.share_count))
+      .then((state) => {
+        setCount(state.share_count);
+        onCount?.(state.share_count);
+      })
       .catch(() => undefined);
   }
 

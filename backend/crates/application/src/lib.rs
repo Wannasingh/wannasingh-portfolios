@@ -7,7 +7,9 @@ pub mod auth;
 pub mod blog;
 pub mod error;
 pub mod media;
+pub mod messages;
 pub mod moderation;
+pub mod notifications;
 pub mod ports;
 #[cfg(test)]
 mod test_support;

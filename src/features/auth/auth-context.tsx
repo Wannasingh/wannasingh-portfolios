@@ -9,12 +9,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { authApi } from "@/lib/api/endpoints";
 import { ApiError } from "@/lib/api/client";
 import type {
   CurrentUser,
+  InitialSession,
   LoginRequest,
   RegisterRequest,
   Role,
@@ -40,18 +42,30 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({
   children,
-}: Readonly<{ children: React.ReactNode }>) {
+  session,
+}: Readonly<{
+  children: React.ReactNode;
+  /**
+   * PF-30: the session as the server saw it, streamed from the root layout. Without it, or
+   * when the server could not tell (API down), this asks /auth/me itself.
+   */
+  session?: Promise<InitialSession>;
+}>) {
   const [status, setStatus] = useState<AuthStatus>("loading");
   const [user, setUserState] = useState<CurrentUser | null>(null);
+  /** Set once the session was set here (sign-in, refresh), so the streamed one is stale. */
+  const touched = useRef(false);
   const [backendError, setBackendError] = useState<ApiError | null>(null);
 
   const refresh = useCallback(async () => {
     try {
       const { user: me } = await authApi.me();
+      touched.current = true;
       setUserState(me);
       setStatus("authenticated");
       setBackendError(null);
     } catch (err) {
+      touched.current = true;
       setUserState(null);
       setStatus("anonymous");
       setBackendError(
@@ -61,11 +75,30 @@ export function AuthProvider({
   }, []);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!session) {
+      void refresh();
+      return;
+    }
+    let live = true;
+    void session.then((s) => {
+      if (!live) return;
+      if (s.user === undefined) {
+        void refresh();
+        return;
+      }
+      // Only if nothing (sign-in, refresh) changed the session meanwhile.
+      if (touched.current) return;
+      setUserState(s.user ?? null);
+      setStatus(s.user ? "authenticated" : "anonymous");
+    });
+    return () => {
+      live = false;
+    };
+  }, [session, refresh]);
 
   const login = useCallback(async (body: LoginRequest) => {
     const { user: me } = await authApi.login(body);
+    touched.current = true;
     setUserState(me);
     setStatus("authenticated");
     setBackendError(null);
@@ -74,6 +107,7 @@ export function AuthProvider({
 
   const register = useCallback(async (body: RegisterRequest) => {
     const { user: me } = await authApi.register(body);
+    touched.current = true;
     setUserState(me);
     setStatus("authenticated");
     setBackendError(null);
@@ -89,6 +123,7 @@ export function AuthProvider({
   }, []);
 
   const setUser = useCallback((next: CurrentUser) => {
+    touched.current = true;
     setUserState(next);
     setStatus("authenticated");
   }, []);

@@ -10,7 +10,8 @@ import { BlogIndexHeader } from "@/features/blog/blog-index-header";
 import { LineInput } from "@/components/ui/field";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { TagFilter } from "@/components/ui/tag-filter";
-import { useAsync } from "@/hooks/use-async";
+import { useQuery } from "@tanstack/react-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { useInfiniteScroll } from "@/hooks/use-infinite-scroll";
 import { ApiError } from "@/lib/api/client";
 import { blogApi } from "@/lib/api/endpoints";
@@ -50,12 +51,15 @@ export default function BlogIndexPage() {
   const filtered = category !== null || q !== "";
 
   const feed = usePostFeed(filter);
-  const featured = useAsync(() =>
-    orSample(blogApi.featured(), { items: SAMPLE_POSTS.slice(0, 3) }),
-  );
-  const categories = useAsync<Category[]>(() =>
-    orSample(blogApi.categories(), SAMPLE_CATEGORIES),
-  );
+  // All three arrive with the page (server prefetch) and stay cached for back/forward.
+  const featured = useQuery({
+    queryKey: queryKeys.blogFeatured,
+    queryFn: ({ signal }) => orSample(blogApi.featured(signal), { items: SAMPLE_POSTS.slice(0, 3) }),
+  });
+  const categories = useQuery<Category[]>({
+    queryKey: queryKeys.blogCategories,
+    queryFn: () => orSample(blogApi.categories(), SAMPLE_CATEGORIES),
+  });
 
   const slides = filtered ? [] : (featured.data?.items ?? []);
   // Only one slide (nothing featured, newest shown): don't repeat it in the feed.
@@ -80,7 +84,7 @@ export default function BlogIndexPage() {
 
       {!filtered && (
         <section aria-label="Featured posts" className="mb-14">
-          {featured.status === "loading" && (
+          {featured.isPending && (
             <LoadingState label="Loading featured posts">
               <PostHeroSkeleton />
             </LoadingState>
@@ -108,7 +112,11 @@ export default function BlogIndexPage() {
         </label>
       </div>
 
-      <section aria-label={filtered ? "Matching posts" : "All posts"} aria-busy={firstLoad || feed.status === "loading-more"}>
+      <section
+        aria-label={filtered ? "Matching posts" : "All posts"}
+        aria-busy={firstLoad || feed.status === "loading-more" || feed.previous}
+        className={feed.previous ? "opacity-60 transition-opacity" : "transition-opacity"}
+      >
         {feed.status === "error" && items.length === 0 ? (
           <div className="py-12">
             <ErrorState error={feed.error} onRetry={feed.retry} />

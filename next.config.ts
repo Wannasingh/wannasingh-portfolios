@@ -80,6 +80,11 @@ const nextConfig: NextConfig = {
     removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
   },
   // experimental.optimizeCss is off: it needs `critters`, which has unfixed advisories.
+  experimental: {
+    // PF-30: back/forward and revisits within 30 s reuse the page already rendered instead
+    // of asking the server again; the query cache refreshes the data in the background.
+    staleTimes: { dynamic: 30, static: 180 },
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
@@ -87,6 +92,9 @@ const nextConfig: NextConfig = {
         "/admin/:path*",
         "/account/:path*",
         "/account",
+        "/messages",
+        "/messages/:path*",
+        "/notifications",
         "/login",
         "/signup",
       ].map((source) => ({ source, headers: privateHeaders })),

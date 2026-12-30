@@ -9,11 +9,13 @@ use portfolio_api::{router, AppState};
 use portfolio_application::auth::AuthService;
 use portfolio_application::blog::BlogService;
 use portfolio_application::media::{MediaService, MediaStorage};
+use portfolio_application::messages::MessageService;
 use portfolio_application::moderation::ModerationService;
+use portfolio_application::notifications::NotificationService;
 use portfolio_application::ports::SystemClock;
 use portfolio_infrastructure::{
     Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbBlogRepository,
-    MariaDbModerationRepository, MariaDbUserRepository, R2Storage,
+    MariaDbMessagingRepository, MariaDbModerationRepository, MariaDbUserRepository, R2Storage,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -68,14 +70,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     let blog_repo: Arc<dyn portfolio_application::blog::BlogRepository> =
         Arc::new(MariaDbBlogRepository::new(db.clone()));
+    let messaging = Arc::new(MariaDbMessagingRepository::new(db.clone()));
     let state = AppState {
         auth,
         media: MediaService::new(storage.clone(), Arc::new(SystemClock)),
         blog: BlogService::new(blog_repo.clone()).with_media(storage),
         moderation: ModerationService::new(
             Arc::new(MariaDbModerationRepository::new(db.clone())),
-            blog_repo,
+            blog_repo.clone(),
         ),
+        messages: MessageService::new(messaging.clone(), blog_repo),
+        notifications: NotificationService::new(messaging),
         health: Arc::new(db.clone()),
         cookies: CookieSettings::new(config.cookie_secure, &config.jwt_secret),
         login_throttle: portfolio_api::throttle::LoginThrottle::default(),

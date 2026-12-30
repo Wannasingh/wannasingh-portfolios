@@ -17,11 +17,13 @@ use portfolio_api::{router, AppState};
 use portfolio_application::auth::AuthService;
 use portfolio_application::blog::{BlogRepository, BlogService};
 use portfolio_application::media::MediaService;
+use portfolio_application::messages::MessageService;
 use portfolio_application::moderation::ModerationService;
+use portfolio_application::notifications::NotificationService;
 use portfolio_application::ports::SystemClock;
 use portfolio_infrastructure::{
-    Argon2Hasher, Database, JwtTokens, MariaDbBlogRepository, MariaDbModerationRepository,
-    MariaDbUserRepository,
+    Argon2Hasher, Database, JwtTokens, MariaDbBlogRepository, MariaDbMessagingRepository,
+    MariaDbModerationRepository, MariaDbUserRepository,
 };
 use serde_json::Value;
 use tower::ServiceExt;
@@ -38,14 +40,17 @@ pub fn app(db: Database, cookie_secure: bool, admin_emails: &[&str]) -> Router {
     )
     .with_admin_emails(admin_emails.iter().map(|e| (*e).to_owned()));
     let blog_repo: Arc<dyn BlogRepository> = Arc::new(MariaDbBlogRepository::new(db.clone()));
+    let messaging = Arc::new(MariaDbMessagingRepository::new(db.clone()));
     router(AppState {
         auth,
         media: MediaService::new(None, Arc::new(SystemClock)),
         blog: BlogService::new(blog_repo.clone()),
         moderation: ModerationService::new(
             Arc::new(MariaDbModerationRepository::new(db.clone())),
-            blog_repo,
+            blog_repo.clone(),
         ),
+        messages: MessageService::new(messaging.clone(), blog_repo),
+        notifications: NotificationService::new(messaging),
         health: Arc::new(db),
         cookies: CookieSettings::new(cookie_secure, TEST_SECRET),
         login_throttle: LoginThrottle::default(),

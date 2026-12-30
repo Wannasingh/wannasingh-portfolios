@@ -91,7 +91,7 @@ async fn wait_until_migrated(url: &str) {
             .fetch_one(&pool)
             .await;
             if let Ok(n) = routines {
-                assert!(n >= 51, "only {n} procedures after the init scripts");
+                assert!(n >= 62, "only {n} procedures after the init scripts");
                 return;
             }
         }
@@ -160,6 +160,7 @@ async fn the_api_against_real_mariadb() {
 
     auth(&app, &stack.url).await;
     blog(&app, &stack.url).await;
+    messaging(&app, &stack.url).await;
 }
 
 async fn auth(app: &axum::Router, url: &str) {
@@ -779,4 +780,227 @@ async fn blog(app: &axum::Router, url: &str) {
         .await;
         assert_eq!(left, 0, "{table} still has rows for a deleted post");
     }
+}
+
+/// Notifications written by the 010 triggers, and direct messages between two people.
+async fn messaging(app: &axum::Router, url: &str) {
+    let (mut owner, mut fan, mut stranger) = (Client::new(app), Client::new(app), Client::new(app));
+    let owner_id = register(&mut owner, "dm_owner").await;
+    register(&mut fan, "dm_fan").await;
+    register(&mut stranger, "dm_stranger").await;
+    sql(
+        url,
+        &format!("UPDATE users SET role='admin' WHERE id='{owner_id}'"),
+    )
+    .await;
+    let post = owner
+        .post("/admin/blog/posts", post_body("Notify me", json!({})))
+        .await;
+    assert_eq!(post.status, StatusCode::CREATED, "{}", post.body);
+    let slug = post.body["slug"].as_str().unwrap().to_owned();
+
+    // ---- notifications ---------------------------------------------------------------------
+    let unread = |c: Reply| (c.body["notifications"].clone(), c.body["messages"].clone());
+    assert_eq!(unread(owner.get("/me/unread").await), (json!(0), json!(0)));
+    let comment = fan
+        .post(
+            &format!("/blog/posts/{slug}/comments"),
+            json!({"text": "nice"}),
+        )
+        .await;
+    let comment_id = comment.body["id"].as_i64().unwrap();
+    owner
+        .post(
+            &format!("/blog/posts/{slug}/comments"),
+            json!({"text": "thanks", "parent_id": comment_id}),
+        )
+        .await;
+    // like, unlike, like again: still one notification
+    fan.post(&format!("/blog/posts/{slug}/like"), json!({}))
+        .await;
+    fan.delete(&format!("/blog/posts/{slug}/like")).await;
+    fan.post(&format!("/blog/posts/{slug}/like"), json!({}))
+        .await;
+    owner
+        .post(&format!("/blog/posts/{slug}/like"), json!({}))
+        .await;
+    fan.post(&format!("/blog/posts/{slug}/repost"), json!({}))
+        .await;
+
+    let list = owner.get("/notifications").await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.body);
+    let kinds: Vec<&str> = list.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["repost", "like_post", "comment"],
+        "no self-notifications"
+    );
+    assert_eq!(list.body["items"][2]["actor"]["username"], "it_dm_fan");
+    assert_eq!(list.body["items"][2]["post"]["slug"], slug.as_str());
+    assert_eq!(list.body["items"][2]["comment_excerpt"], "nice");
+    no_secrets(&list);
+    let fan_list = fan.get("/notifications").await;
+    assert_eq!(fan_list.body["items"][0]["kind"], "reply");
+    assert!(stranger.get("/notifications").await.body["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let page = owner.get("/notifications?limit=2").await;
+    let cursor = page.body["next_cursor"].as_str().unwrap().to_owned();
+    let rest = owner.get(&format!("/notifications?cursor={cursor}")).await;
+    assert_eq!(rest.body["items"].as_array().unwrap().len(), 1);
+    assert!(rest.body["next_cursor"].is_null());
+
+    let marked = owner.post("/notifications/read", json!({})).await;
+    assert_eq!(marked.body, json!({"changed": 3, "unread": 0}));
+
+    // ---- direct messages -------------------------------------------------------------------
+    let started = fan
+        .post(
+            "/messages/conversations",
+            json!({"username": "it_dm_owner"}),
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.body);
+    let cid = started.body["id"].as_i64().unwrap();
+    let back = owner
+        .post("/messages/conversations", json!({"username": "it_dm_fan"}))
+        .await;
+    assert_eq!(back.body["id"], cid, "one conversation per pair");
+    assert_eq!(
+        fan.post("/messages/conversations", json!({"username": "it_dm_fan"}))
+            .await
+            .status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let sent = fan
+        .post(
+            &format!("/messages/conversations/{cid}/messages"),
+            json!({"text": "  hello <b>owner</b>\n"}),
+        )
+        .await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{}", sent.body);
+    assert_eq!(unread(owner.get("/me/unread").await), (json!(0), json!(1)));
+    let inbox = owner.get("/messages/conversations").await;
+    assert_eq!(inbox.body["items"][0]["other"]["username"], "it_dm_fan");
+    assert_eq!(inbox.body["items"][0]["unread"], 1);
+    let thread = owner
+        .get(&format!("/messages/conversations/{cid}/messages"))
+        .await;
+    assert_eq!(
+        thread.body["items"][0]["text"], "hello <b>owner</b>",
+        "stored as text; the client never renders it as HTML"
+    );
+    assert_eq!(
+        owner
+            .post(&format!("/messages/conversations/{cid}/read"), json!({}))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(unread(owner.get("/me/unread").await), (json!(0), json!(0)));
+    let seen = fan.get(&format!("/messages/conversations/{cid}")).await;
+    assert_eq!(
+        seen.body["other_last_read_id"], sent.body["id"],
+        "read receipt"
+    );
+
+    // outsiders get 404 for everything about the conversation
+    for r in [
+        stranger
+            .get(&format!("/messages/conversations/{cid}"))
+            .await,
+        stranger
+            .get(&format!("/messages/conversations/{cid}/messages"))
+            .await,
+        stranger
+            .post(
+                &format!("/messages/conversations/{cid}/messages"),
+                json!({"text": "hi"}),
+            )
+            .await,
+        stranger
+            .put(
+                &format!("/messages/conversations/{cid}/block"),
+                json!({"blocked": true}),
+            )
+            .await,
+    ] {
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+    }
+
+    // blocking stops messages both ways until it is lifted
+    let blocked = owner
+        .put(
+            &format!("/messages/conversations/{cid}/block"),
+            json!({"blocked": true}),
+        )
+        .await;
+    assert_eq!(blocked.body, json!({"blocked": true}));
+    for c in [&mut fan, &mut owner] {
+        let r = c
+            .post(
+                &format!("/messages/conversations/{cid}/messages"),
+                json!({"text": "still there?"}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    }
+    owner
+        .put(
+            &format!("/messages/conversations/{cid}/block"),
+            json!({"blocked": false}),
+        )
+        .await;
+
+    // 30 messages per 10 minutes per sender
+    for n in 1..30 {
+        let r = fan
+            .post(
+                &format!("/messages/conversations/{cid}/messages"),
+                json!({"text": format!("m{n}")}),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "message {n}: {}", r.body);
+    }
+    let limited = fan
+        .post(
+            &format!("/messages/conversations/{cid}/messages"),
+            json!({"text": "one too many"}),
+        )
+        .await;
+    assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.body["error"]["code"], "rate_limited");
+
+    // deleting an account removes its notifications and messages
+    let fan_id = sql_i64(
+        url,
+        "SELECT COUNT(*) FROM dm_messages m JOIN users u ON u.id = m.sender_id WHERE u.username = 'it_dm_fan'",
+    )
+    .await;
+    assert_eq!(fan_id, 30);
+    sql(url, "DELETE FROM users WHERE username = 'it_dm_fan'").await;
+    assert_eq!(
+        sql_i64(
+            url,
+            &format!("SELECT COUNT(*) FROM dm_conversations WHERE id = {cid}")
+        )
+        .await,
+        0
+    );
+    assert_eq!(
+        sql_i64(
+            url,
+            &format!("SELECT COUNT(*) FROM user_notifications WHERE user_id = '{owner_id}'")
+        )
+        .await,
+        0
+    );
 }

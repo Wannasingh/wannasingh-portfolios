@@ -89,6 +89,16 @@ async fn malformed_json_gets_the_standard_error_shape() {
 #[case(Method::GET, "/admin/blog/reports")]
 #[case(Method::PUT, "/admin/blog/reports/1")]
 #[case(Method::POST, "/admin/blog/series")]
+#[case(Method::GET, "/me/unread")]
+#[case(Method::GET, "/notifications")]
+#[case(Method::POST, "/notifications/read")]
+#[case(Method::GET, "/messages/conversations")]
+#[case(Method::POST, "/messages/conversations")]
+#[case(Method::GET, "/messages/conversations/1")]
+#[case(Method::GET, "/messages/conversations/1/messages")]
+#[case(Method::POST, "/messages/conversations/1/messages")]
+#[case(Method::POST, "/messages/conversations/1/read")]
+#[case(Method::PUT, "/messages/conversations/1/block")]
 #[tokio::test]
 async fn protected_routes_need_a_session(#[case] method: Method, #[case] path: &str) {
     let mut c = Client::new(&app_without_database());

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { PrefetchLink } from "@/components/ui/prefetch-link";
 import { ArrowUpRight } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { postHref } from "@/features/blog/category-color";
@@ -17,12 +17,12 @@ export function PostHero({
       <div className="mt-6 sm:mt-8">
         <PostKicker post={post} label={post.featured ? "Featured" : "Latest"} />
         <h2 className="mt-3 text-[26px] font-normal leading-[1.15] tracking-[-0.02em] text-foreground sm:text-[34px]">
-          <Link
+          <PrefetchLink
             href={postHref(post)}
             className="decoration-muted-foreground/40 underline-offset-[6px] after:absolute after:inset-0 after:content-[''] group-hover:underline"
           >
             {post.title}
-          </Link>
+          </PrefetchLink>
         </h2>
         {post.description && (
           <p className="mt-4 line-clamp-3 max-w-xl text-[14px] leading-relaxed text-muted-foreground">

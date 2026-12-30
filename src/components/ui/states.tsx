@@ -10,14 +10,24 @@ import { cn } from "@/lib/utils";
  * Wraps a skeleton while data loads: one polite status for screen readers (the skeleton
  * itself is hidden from them), and aria-busy so assistive tech waits for the content.
  * Always pass a skeleton shaped like the real content; never a bare "Loading…" line.
+ *
+ * PF-30: the skeleton fades in only after 300 ms (tailwindcss-animate `delay-300`), so a
+ * load that finishes quickly goes straight to the content with no flash. It still takes its
+ * space at once, so nothing below it jumps.
  */
 export function LoadingState({
   label = "Loading",
   children,
   className,
-}: Readonly<{ label?: string; children: React.ReactNode; className?: string }>) {
+  delay = true,
+}: Readonly<{ label?: string; children: React.ReactNode; className?: string; delay?: boolean }>) {
   return (
-    <div role="status" aria-busy="true" aria-live="polite" className={className}>
+    <div
+      role="status"
+      aria-busy="true"
+      aria-live="polite"
+      className={cn(delay && "animate-in fade-in-0 delay-300 duration-200 fill-mode-both", className)}
+    >
       <span className="sr-only">{label}</span>
       {/* display: contents, so a grid or flex className here lays out the skeleton itself */}
       <div aria-hidden="true" className="contents">{children}</div>
