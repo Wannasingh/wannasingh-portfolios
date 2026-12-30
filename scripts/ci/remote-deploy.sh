@@ -64,7 +64,8 @@ if grep -q '^TUNNEL_TOKEN=' "$WEB_ENV" "$API_ENV"; then
   echo "deploy: the tunnel token is in the Next.js or API env file (move it to /Tunnel); refusing" >&2
   exit 1
 fi
-if grep -v -e '^TUNNEL_TOKEN=' -e '^[[:space:]]*$' "$TUN_ENV" | grep -q .; then
+# Any line that is neither TUNNEL_TOKEN nor blank (no pipe: grep -q in a pipe races, SC2337).
+if grep -qv -e '^TUNNEL_TOKEN=' -e '^[[:space:]]*$' "$TUN_ENV"; then
   echo "deploy: /Tunnel must hold only TUNNEL_TOKEN; refusing" >&2
   exit 1
 fi
