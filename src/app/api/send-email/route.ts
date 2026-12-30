@@ -1,50 +1,65 @@
-import { secureJsonResponse } from '@/app/lib/api-utils';
-import { NextRequest } from 'next/server';
-import nodemailer from 'nodemailer';
+import { NextRequest, NextResponse } from "next/server";
+import { checkContact, mailBody, mailConfig, sendUrl } from "@/features/contact/contact-mail";
+import { clientKey, rateLimiter } from "@/features/contact/rate-limit";
+
+// PF-29: the contact form sends through Cloudflare Email Sending (REST). The token lives in the
+// Infisical folder /Mail, which only the Next.js container receives.
+export const runtime = "nodejs";
+
+const limiter = rateLimiter(5, 10 * 60 * 1000);
+
+function fail(status: number, code: string, message: string, fields?: Record<string, string>) {
+  return NextResponse.json(
+    { error: { code, message, ...(fields ? { fields } : {}) } },
+    { status, headers: { "Cache-Control": "no-store" } },
+  );
+}
+
+function ok() {
+  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+}
 
 export async function POST(request: NextRequest) {
+  if (!limiter.allow(clientKey(request.headers))) {
+    return fail(429, "rate_limited", "Too many messages. Please try again in a few minutes.");
+  }
+
+  let body: unknown;
   try {
-    const { name, email, message } = await request.json();
+    body = await request.json();
+  } catch {
+    return fail(400, "bad_request", "The request body must be JSON.");
+  }
 
-    // Log env status (safely checking presence)
-    console.log("API send-email endpoint hit.");
+  const check = checkContact(body);
+  if (check.kind === "spam") return ok(); // look the same as a real send; send nothing
+  if (check.kind === "invalid") {
+    return fail(422, "validation", "Please check the highlighted fields.", check.fields);
+  }
 
-    if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-      console.error("SMTP Configuration variables are missing.");
-      return secureJsonResponse(
-        { message: "SMTP configuration is incomplete in server environment variables" },
-        { status: 500 }
-      );
-    }
+  const config = mailConfig();
+  if (!config) {
+    console.error("contact mail: the /Mail keys are missing in this environment");
+    return fail(503, "mail_unavailable", "Messages can't be sent right now. Please e-mail me directly.");
+  }
 
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number.parseInt(process.env.SMTP_PORT || '587', 10),
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
+  try {
+    const res = await fetch(sendUrl(config.accountId), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(mailBody(check.value, config)),
+      signal: AbortSignal.timeout(10_000),
+      cache: "no-store",
     });
-
-    const mailOptions = {
-      from: process.env.EMAIL_FROM || process.env.SMTP_USER,
-      to: process.env.EMAIL_TO || process.env.SMTP_USER,
-      subject: 'New message from your portfolio',
-      text: `Name: ${name}\nEmail: ${email}\nMessage: ${message}`,
-    };
-
-    await transporter.sendMail(mailOptions);
-    console.log("Email sent successfully!");
-    return secureJsonResponse({ message: "Email sent successfully" }, { status: 200 });
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => null)) as { errors?: { code?: number }[] } | null;
+      const codes = detail?.errors?.map((e) => e.code).join(",") ?? "";
+      console.error(`contact mail: Cloudflare answered ${res.status} ${codes}`);
+      return fail(502, "mail_failed", "Your message couldn't be sent. Please try again later.");
+    }
+    return ok();
   } catch (error) {
-    console.error("Error sending email in route handler:", error);
-    return secureJsonResponse(
-      { 
-        message: "Failed to send email", 
-        error: error instanceof Error ? error.message : "An unknown error occurred" 
-      },
-      { status: 500 }
-    );
+    console.error("contact mail: request to Cloudflare failed:", error instanceof Error ? error.name : "unknown");
+    return fail(502, "mail_failed", "Your message couldn't be sent. Please try again later.");
   }
 }

@@ -37,11 +37,13 @@ export_path() {
   infisical export --silent --domain "$INFISICAL_DOMAIN/api" --projectId "$INFISICAL_PROJECT_ID" \
     --env "$TARGET_ENV" --path "$1"
 }
-# Next.js gets only the root; the Rust API also gets the OAuth client and the R2 keys.
+# Both get the root. The Rust API also gets the OAuth client and the R2 keys; Next.js also gets
+# /Mail (the Cloudflare Email Sending token for the contact form, PF-29).
 export_path / >"$WEB_ENV"
 cp "$WEB_ENV" "$API_ENV"
 export_path /Google_Auth >>"$API_ENV"
 export_path /R2 >>"$API_ENV"
+export_path /Mail >>"$WEB_ENV"
 unset INFISICAL_TOKEN
 
 for key in MARIADB_URL JWT_SECRET PUBLIC_BASE_URL R2_ACCOUNT_ID R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
@@ -51,6 +53,11 @@ if grep -qE '^(R2_|web=)' "$WEB_ENV"; then
   echo "deploy: R2 or OAuth keys found in the Next.js env file; refusing" >&2
   exit 1
 fi
+if grep -q '^CLOUDFLARE_EMAIL_TOKEN=' "$API_ENV"; then
+  echo "deploy: the mail token is in the API env file (move it to /Mail); refusing" >&2
+  exit 1
+fi
+grep -q '^CLOUDFLARE_EMAIL_TOKEN=' "$WEB_ENV" || echo "deploy: warning: /Mail has no CLOUDFLARE_EMAIL_TOKEN; the contact form will answer 503" >&2
 
 if [[ "$TARGET_ENV" == staging ]]; then
   export STAGING_ENV_FILE="$WEB_ENV" STAGING_API_ENV_FILE="$API_ENV"

@@ -38,11 +38,6 @@ vi.mock("framer-motion", async () => {
   };
 });
 
-vi.mock("nodemailer", () => {
-  const createTransport = vi.fn(() => ({ sendMail: vi.fn().mockResolvedValue({ messageId: "mock-id" }) }));
-  return { default: { createTransport }, createTransport };
-});
-
 // Icon packs: every named export is a tiny <svg> with a test id.
 async function iconPack(prefix: string) {
   const React = await import("react");

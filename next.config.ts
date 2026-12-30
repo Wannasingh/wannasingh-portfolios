@@ -70,11 +70,14 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  // SMTP_* / EMAIL_* are read at run time by the send-email route only. They must never be
-  // listed under `env:`, which would inline them into the build and its client bundles.
+  // The /Mail keys (CLOUDFLARE_EMAIL_TOKEN, ...) are read at run time by the send-email route
+  // only. They must never be listed under `env:`, which would inline them into the build and
+  // its client bundles.
   output: "standalone",
   compiler: {
-    removeConsole: process.env.NODE_ENV === "production",
+    // Drop log noise from production bundles but keep errors and warnings: the server routes
+    // report failures (e.g. the contact mail) with console.error.
+    removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
   },
   // experimental.optimizeCss is off: it needs `critters`, which has unfixed advisories.
   async headers() {
