@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Eye, MessageSquare } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { queryKeys } from "@/lib/api/query-keys";
 import { ApiError } from "@/lib/api/client";
 import { blogApi } from "@/lib/api/endpoints";
@@ -65,8 +65,22 @@ export default function PostPage({ slug }: Readonly<{ slug: string }>) {
 
 function Article({ post }: Readonly<{ post: PostDetail }>) {
   const article = useRef<HTMLElement>(null);
+  const queryClient = useQueryClient();
+  // Every stored total the API answers goes back into the cached post, so coming back to
+  // the page (back/forward, a revisit) shows the same like, repost, share and view state.
+  const patch = useCallback(
+    (next: Partial<PostDetail>) =>
+      queryClient.setQueryData<PostDetail>(queryKeys.post(post.slug), (old) => old && { ...old, ...next }),
+    [queryClient, post.slug],
+  );
   const [commentCount, setCommentCount] = useState(post.comment_count);
-  const onCountChange = useCallback((n: number) => setCommentCount(n), []);
+  const onCountChange = useCallback(
+    (n: number) => {
+      setCommentCount(n);
+      patch({ comment_count: n });
+    },
+    [patch],
+  );
   const color = categoryColor(post.category?.parent?.id ?? post.category?.id);
   const { hasRole, user } = useAuth();
   const [views, setViews] = useState(post.view_count);
@@ -78,12 +92,16 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
     let live = true;
     blogApi
       .view(post.slug)
-      .then((v) => live && setViews(v.view_count))
+      .then((v) => {
+        if (!live) return;
+        setViews(v.view_count);
+        patch({ view_count: v.view_count });
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [post.slug, published]);
+  }, [post.slug, published, patch]);
 
   return (
     <>
@@ -181,8 +199,8 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
                 like_count: post.like_count,
                 liked_by_me: post.liked_by_me,
               }}
-              onLike={() => blogApi.like(post.slug)}
-              onUnlike={() => blogApi.unlike(post.slug)}
+              onLike={() => blogApi.like(post.slug).then((s) => (patch(s), s))}
+              onUnlike={() => blogApi.unlike(post.slug).then((s) => (patch(s), s))}
               label="like post"
             />
           ) : (
@@ -201,6 +219,7 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
             <RepostButton
               slug={post.slug}
               initial={{ repost_count: post.repost_count, reposted_by_me: post.reposted_by_me }}
+              onChange={patch}
             />
           )}
         </div>
@@ -218,6 +237,7 @@ function Article({ post }: Readonly<{ post: PostDetail }>) {
             title={post.title}
             path={postHref(post)}
             initialCount={post.share_count}
+            onCount={(share_count) => patch({ share_count })}
           />
         </div>
       </div>
