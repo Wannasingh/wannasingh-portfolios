@@ -105,7 +105,7 @@ export function SignupPage() {
         <div className="space-y-8">
           <GoogleButton next={next} label="Sign up with Google" divider />
 
-          <form onSubmit={onSubmit} className="space-y-5" noValidate>
+          <form method="post" onSubmit={onSubmit} className="space-y-5" noValidate>
             {FIELDS.map((field, i) => (
               <Field
                 key={field.name}

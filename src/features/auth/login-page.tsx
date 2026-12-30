@@ -67,7 +67,7 @@ export function LoginPage() {
           <FormMessage>{oauthError}</FormMessage>
           <GoogleButton next={next} divider />
 
-          <form onSubmit={onSubmit} className="space-y-5" noValidate>
+          <form method="post" onSubmit={onSubmit} className="space-y-5" noValidate>
             <Field label="Email" htmlFor="email" error={errors.fields.email}>
               <LineInput
                 id="email"

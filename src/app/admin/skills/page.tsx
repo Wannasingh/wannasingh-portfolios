@@ -236,7 +236,7 @@ export default function AdminSkillsPage() {
             <Dialog open={isCatDialogOpen} onOpenChange={setIsCatDialogOpen}>
                 <DialogContent>
                     <DialogHeader><DialogTitle>{currentCat.id ? "Edit Category" : "New Category"}</DialogTitle></DialogHeader>
-                    <form onSubmit={handleSaveCat} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSaveCat} className="space-y-4 py-4">
                         <Input value={currentCat.name || ''} onChange={e => setCurrentCat({...currentCat, name: e.target.value})} placeholder="Category Name" required />
                         <Input value={currentCat.display_order || 0} type="number" onChange={e => setCurrentCat({...currentCat, display_order: Number.parseInt(e.target.value) || 0})} placeholder="Order" required />
                         <Input value={currentCat.icon_name || ''} onChange={e => setCurrentCat({...currentCat, icon_name: e.target.value})} placeholder="Icon Name (Lucide)" />
@@ -255,7 +255,7 @@ export default function AdminSkillsPage() {
              <Dialog open={isSkillDialogOpen} onOpenChange={setIsSkillDialogOpen}>
                 <DialogContent>
                     <DialogHeader><DialogTitle>{currentSkill.id ? "Edit Skill" : "New Skill"}</DialogTitle></DialogHeader>
-                    <form onSubmit={handleSaveSkill} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSaveSkill} className="space-y-4 py-4">
                         <Input value={currentSkill.name || ''} onChange={e => setCurrentSkill({...currentSkill, name: e.target.value})} placeholder="Skill Name" required />
                         <Input value={currentSkill.display_order || 0} type="number" onChange={e => setCurrentSkill({...currentSkill, display_order: Number.parseInt(e.target.value) || 0})} placeholder="Order" required />
                         <div className="space-y-2">

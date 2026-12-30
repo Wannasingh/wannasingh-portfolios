@@ -172,7 +172,7 @@ export default function AdminAvailabilityPage() {
                     <DialogHeader>
                         <DialogTitle>{currentItem.id ? "Edit Option" : "Add Option"}</DialogTitle>
                     </DialogHeader>
-                    <form onSubmit={handleSave} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSave} className="space-y-4 py-4">
                         <div className="space-y-2">
                             <Label htmlFor="item_text">Text</Label>
                             <Input 

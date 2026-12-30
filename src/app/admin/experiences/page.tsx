@@ -179,7 +179,7 @@ export default function AdminExperiencesPage() {
                     <DialogHeader>
                         <DialogTitle>{currentExp.id ? "Edit Experience" : "Add Experience"}</DialogTitle>
                     </DialogHeader>
-                    <form onSubmit={handleSave} className="space-y-4 py-4">
+                    <form method="post" onSubmit={handleSave} className="space-y-4 py-4">
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
                                 <Label htmlFor="period">Period (e.g. 2020 - 2024)</Label>

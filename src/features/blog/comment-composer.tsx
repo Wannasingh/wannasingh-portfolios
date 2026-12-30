@@ -77,6 +77,7 @@ export function CommentComposer({
 
   return (
     <form
+      method="post"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();

@@ -213,6 +213,7 @@ function Editor({
 
   return (
     <form
+      method="post"
       className="pb-10 pt-10"
       onSubmit={(e) => {
         e.preventDefault();

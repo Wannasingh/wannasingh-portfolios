@@ -26,7 +26,7 @@ export function ContactForm() {
   };
 
   return (
-    <form onSubmit={onSubmit} className="space-y-5">
+    <form method="post" onSubmit={onSubmit} className="space-y-5">
       <Field label="Name" htmlFor="name">
         <LineInput id="name" name="name" value={form.name} onChange={onChange} required placeholder="Your name" />
       </Field>
