@@ -82,6 +82,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     report_database(&db).await;
+    db.watch_replica();
 
     let listener = tokio::net::TcpListener::bind(config.bind_addr).await?;
     tracing::info!(addr = %config.bind_addr, "listening");
