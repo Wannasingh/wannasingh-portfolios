@@ -3,6 +3,7 @@ mod blog;
 mod google;
 mod health;
 mod media;
+mod messaging;
 mod moderation;
 mod profile;
 
@@ -90,6 +91,26 @@ pub fn router(state: AppState) -> Router {
         .route("/admin/blog/reports", get(moderation::queue))
         .route("/admin/blog/reports/count", get(moderation::open_count))
         .route("/admin/blog/reports/{id}", put(moderation::resolve))
+        .route("/me/unread", get(messaging::unread))
+        .route("/notifications", get(messaging::notifications))
+        .route(
+            "/notifications/read",
+            post(messaging::mark_notifications_read),
+        )
+        .route(
+            "/messages/conversations",
+            get(messaging::conversations).post(messaging::start),
+        )
+        .route("/messages/conversations/{id}", get(messaging::conversation))
+        .route(
+            "/messages/conversations/{id}/messages",
+            get(messaging::messages).post(messaging::send),
+        )
+        .route(
+            "/messages/conversations/{id}/read",
+            post(messaging::mark_read),
+        )
+        .route("/messages/conversations/{id}/block", put(messaging::block))
         .route("/media/{*key}", get(media::serve))
         .layer(RequestBodyLimitLayer::new(1024 * 1024))
         .layer(TimeoutLayer::with_status_code(

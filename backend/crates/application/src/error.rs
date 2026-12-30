@@ -73,6 +73,9 @@ pub enum AppError {
     /// A feature whose backing service is not configured here (e.g. no media bucket).
     #[error("unavailable: {0}")]
     Unavailable(&'static str),
+    /// Too many requests from one person in a short time (429).
+    #[error("rate limited: {0}")]
+    RateLimited(&'static str),
     #[error(transparent)]
     Infra(#[from] InfraError),
 }

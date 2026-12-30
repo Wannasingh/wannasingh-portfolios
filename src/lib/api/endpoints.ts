@@ -9,10 +9,11 @@ import type {
   Comment,
   CommentRequest,
   Conversation,
-  Count,
+  ConversationSummary,
   CurrentUser,
   LikeState,
   LoginRequest,
+  MarkedRead,
   Message,
   Notification,
   FeaturedPosts,
@@ -35,6 +36,7 @@ import type {
   ShareState,
   PublicProfile,
   RegisterRequest,
+  UnreadCounts,
   UpdateProfileRequest,
   UploadFolder,
   UploadResult,
@@ -213,23 +215,49 @@ export const adminBlogApi = {
   },
 };
 
+/** PF-14: notifications about activity on your posts and comments. */
 export const notificationApi = {
-  list: () => api<Notification[]>("/admin/notifications"),
-  unreadCount: () => api<Count>("/admin/notifications/unread-count"),
-  markRead: (id: number) =>
-    api<void>(`/admin/notifications/${id}/read`, { method: "PUT" }),
-  markAllRead: () =>
-    api<void>("/admin/notifications/read-all", { method: "PUT" }),
+  unread: (signal?: AbortSignal) => api<UnreadCounts>("/me/unread", { signal }),
+  list: (cursor?: string, signal?: AbortSignal) =>
+    api<Feed<Notification>>("/notifications", { query: { cursor }, signal }),
+  /** Marks everything up to `upTo` (all when omitted) as read. */
+  markRead: (upTo?: number) =>
+    api<MarkedRead>("/notifications/read", {
+      method: "POST",
+      body: upTo === undefined ? {} : { up_to: upTo },
+    }),
 };
 
+/** PF-14: direct messages between two signed-in people. */
 export const messageApi = {
-  conversations: () => api<Conversation[]>("/messages/conversations"),
-  thread: (userId: string) =>
-    api<Message[]>(`/messages/${encodeURIComponent(userId)}`),
-  send: (receiverId: string, message: string) =>
-    api<Message>("/messages", {
-      method: "POST",
-      body: { receiver_id: receiverId, message },
+  conversations: (cursor?: string, signal?: AbortSignal) =>
+    api<Feed<ConversationSummary>>("/messages/conversations", {
+      query: { cursor },
+      signal,
     }),
-  unreadCount: () => api<Count>("/messages/unread-count"),
+  /** Opens (or finds) the conversation with `username`. */
+  start: (username: string) =>
+    api<{ id: number }>("/messages/conversations", {
+      method: "POST",
+      body: { username },
+    }),
+  conversation: (id: number, signal?: AbortSignal) =>
+    api<Conversation>(`/messages/conversations/${id}`, { signal }),
+  messages: (id: number, cursor?: string, signal?: AbortSignal) =>
+    api<Feed<Message>>(`/messages/conversations/${id}/messages`, {
+      query: { cursor },
+      signal,
+    }),
+  send: (id: number, text: string) =>
+    api<{ id: number }>(`/messages/conversations/${id}/messages`, {
+      method: "POST",
+      body: { text },
+    }),
+  markRead: (id: number) =>
+    api<void>(`/messages/conversations/${id}/read`, { method: "POST" }),
+  setBlocked: (id: number, blocked: boolean) =>
+    api<{ blocked: boolean }>(`/messages/conversations/${id}/block`, {
+      method: "PUT",
+      body: { blocked },
+    }),
 };

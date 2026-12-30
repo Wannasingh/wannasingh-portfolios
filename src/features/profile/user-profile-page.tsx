@@ -17,9 +17,15 @@ import { ApiError } from "@/lib/api/client";
 import { userApi } from "@/lib/api/endpoints";
 import type { RepostItem, UserProfile } from "@/lib/api/types";
 import { formatMonthYear, formatRelative, plural } from "@/lib/format";
-import { PostFeedItem, PostFeedItemSkeleton } from "@/features/blog/post-feed-item";
+import {
+  PostFeedItem,
+  PostFeedItemSkeleton,
+} from "@/features/blog/post-feed-item";
+import { MessageButton } from "@/features/messages/message-button";
 
-export default function UserProfilePage({ username }: Readonly<{ username: string }>) {
+export default function UserProfilePage({
+  username,
+}: Readonly<{ username: string }>) {
   const profile = useAsync(() => userApi.profile(username), [username]);
   return (
     <PageColumn className="max-w-3xl">
@@ -31,7 +37,11 @@ export default function UserProfilePage({ username }: Readonly<{ username: strin
       )}
       {profile.status === "error" &&
         (profile.error instanceof ApiError && profile.error.status === 404 ? (
-          <EmptyState className="pt-16" title="No such person." hint="The link may be wrong." />
+          <EmptyState
+            className="pt-16"
+            title="No such person."
+            hint="The link may be wrong."
+          />
         ) : (
           <div className="pt-16">
             <ErrorState error={profile.error} onRetry={profile.reload} />
@@ -57,7 +67,11 @@ function Profile({ profile }: Readonly<{ profile: UserProfile }>) {
       abort.current = controller;
       setStatus(from ? "loading-more" : "loading");
       try {
-        const page = await userApi.reposts(profile.username, from ?? undefined, controller.signal);
+        const page = await userApi.reposts(
+          profile.username,
+          from ?? undefined,
+          controller.signal,
+        );
         if (controller.signal.aborted) return;
         setItems((list) => (from ? [...list, ...page.items] : page.items));
         setCursor(page.next_cursor);
@@ -77,13 +91,20 @@ function Profile({ profile }: Readonly<{ profile: UserProfile }>) {
   const loadMore = useCallback(() => {
     if (status === "idle" && cursor) void load(cursor);
   }, [status, cursor, load]);
-  const sentinel = useInfiniteScroll<HTMLDivElement>(loadMore, status === "idle");
+  const sentinel = useInfiniteScroll<HTMLDivElement>(
+    loadMore,
+    status === "idle",
+  );
 
   return (
     <>
       <header className="flex items-center gap-5 pb-10 pt-12 sm:pt-16">
-        <UserAvatar src={profile.profile_pic} name={profile.name} className="h-16 w-16" />
-        <div className="min-w-0">
+        <UserAvatar
+          src={profile.profile_pic}
+          name={profile.name}
+          className="h-16 w-16"
+        />
+        <div className="min-w-0 flex-1">
           <h1 className="flex flex-wrap items-center gap-2 text-[22px] font-normal text-foreground">
             {profile.name}
             {profile.role === "admin" && <Badge variant="tag">author</Badge>}
@@ -98,9 +119,15 @@ function Profile({ profile }: Readonly<{ profile: UserProfile }>) {
             </p>
           )}
         </div>
+        <div className="shrink-0 self-start pt-1">
+          <MessageButton username={profile.username} />
+        </div>
       </header>
 
-      <section aria-label="Reposts" aria-busy={status === "loading" || status === "loading-more"}>
+      <section
+        aria-label="Reposts"
+        aria-busy={status === "loading" || status === "loading-more"}
+      >
         <h2 className="flex items-center gap-2 border-b border-dashed border-border pb-3 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           <Repeat2 className="h-3.5 w-3.5" aria-hidden /> Reposted
         </h2>
@@ -132,7 +159,11 @@ function Profile({ profile }: Readonly<{ profile: UserProfile }>) {
         )}
         {status === "idle" && (
           <div ref={sentinel} className="flex justify-center py-8">
-            <button type="button" onClick={loadMore} className="hit-area font-mono text-[12px] text-muted-foreground hover:text-foreground">
+            <button
+              type="button"
+              onClick={loadMore}
+              className="hit-area font-mono text-[12px] text-muted-foreground hover:text-foreground"
+            >
               load more
             </button>
           </div>

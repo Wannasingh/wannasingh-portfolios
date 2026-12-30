@@ -19,6 +19,8 @@ const badgeVariants = cva(
         tag: "rounded-sm border-border px-1.5 font-mono text-[10px] font-normal uppercase tracking-wider text-muted-foreground focus:ring-0 focus:ring-offset-0",
         chip: "rounded-sm border-border px-1.5 font-mono text-[11px] font-normal text-muted-foreground focus:ring-0 focus:ring-offset-0",
         notice: "rounded-sm border-dashed border-highlight/60 px-2 font-mono text-[10px] font-normal uppercase tracking-wider text-highlight",
+        // Unread counter on an icon (command bar, account menu): sits on the icon's corner.
+        count: "pointer-events-none absolute -right-1 -top-1 h-4 min-w-4 justify-center rounded-full border-transparent bg-primary px-1 text-[9px] font-bold leading-none text-primary-foreground shadow-none focus:ring-0 focus:ring-offset-0",
       },
     },
     defaultVariants: {

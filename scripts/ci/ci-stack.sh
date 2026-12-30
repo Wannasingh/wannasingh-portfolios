@@ -58,12 +58,12 @@ up() {
   local routines=""
   for _ in $(seq 1 90); do
     routines="$(docker exec "$id-db" sh -c 'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -uroot -h127.0.0.1 -N -e "SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=\"wannasingh_portfolio\""' 2>/dev/null || true)"
-    if [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 51)); then
+    if [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 62)); then
       break
     fi
     sleep 2
   done
-  [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 51)) || { echo "ci-stack: only $routines procedures" >&2; logs; exit 1; }
+  [[ "$routines" =~ ^[0-9]+$ ]] && ((routines >= 62)) || { echo "ci-stack: only $routines procedures" >&2; logs; exit 1; }
 
   local db_url="mysql://root:$db_pw@db:3306/wannasingh_portfolio"
   # PUBLIC_BASE_URL only builds the Google callback (no Google keys in CI); the API accepts

@@ -314,36 +314,71 @@ export interface CommentRequest {
   parent_id?: number | null;
 }
 
-export type NotificationType = "comment" | "like";
+/** PF-14. Matches `NotificationKind` in the Rust domain. */
+export type NotificationKind =
+  | "comment"
+  | "reply"
+  | "like_post"
+  | "like_comment"
+  | "repost"
+  | "report";
+
+/** Someone in a notification or a conversation. */
+export interface PersonRef {
+  username: string;
+  name: string;
+  profile_pic: string | null;
+}
 
 export interface Notification {
   id: number;
-  type: NotificationType;
-  content: string | null;
-  is_read: boolean;
+  kind: NotificationKind;
   created_at: string;
-  actor: AuthorRef;
-  post: { id: number; title: string } | null;
+  read: boolean;
+  /** null when the account that acted is gone. */
+  actor: PersonRef | null;
+  post: { slug: string; title: string } | null;
+  comment_id: number | null;
+  comment_excerpt: string | null;
+}
+
+/** Both command-bar badges. `messages` counts conversations with unread messages. */
+export interface UnreadCounts {
+  notifications: number;
+  messages: number;
+}
+
+export interface MarkedRead {
+  changed: number;
+  unread: number;
+}
+
+/** One row of the inbox. */
+export interface ConversationSummary {
+  id: number;
+  other: PersonRef;
+  last_message_at: string;
+  last_message: string;
+  last_from_me: boolean;
+  unread: number;
 }
 
 export interface Conversation {
-  user: AuthorRef;
-  last_message: string;
-  last_at: string;
-  unread: number;
+  id: number;
+  other: PersonRef;
+  /** Your messages up to this id have been read by the other person. */
+  other_last_read_id: number;
+  blocked_by_me: boolean;
+  blocked_me: boolean;
 }
 
 export interface Message {
   id: number;
-  sender_id: string;
-  receiver_id: string;
-  message: string;
-  is_read: boolean;
+  /** Plain text: render as text, never as HTML or Markdown. */
+  text: string;
   created_at: string;
-}
-
-export interface Count {
-  count: number;
+  /** The sender's username. */
+  sender: string;
 }
 
 export type UploadFolder = "blog" | "projects" | "avatars";

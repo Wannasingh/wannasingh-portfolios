@@ -105,6 +105,9 @@ impl From<AppError> for ApiError {
                 failure.code(),
                 "Sign-in with Google did not work",
             ),
+            AppError::RateLimited(message) => {
+                Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", message)
+            }
             AppError::Unavailable(message) => {
                 Self::new(StatusCode::SERVICE_UNAVAILABLE, "unavailable", message)
             }

@@ -9,6 +9,8 @@ import { SiteNav } from "@/components/layout/site-nav";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AccountMenu } from "@/features/auth/account-menu";
+import { InboxLinks } from "@/features/notifications/inbox-links";
+import { UnreadProvider } from "@/features/notifications/unread-context";
 import { AuthProvider } from "@/features/auth/auth-context";
 import { SiteTerminal } from "@/features/terminal/site-terminal";
 
@@ -24,9 +26,9 @@ const mono = JetBrains_Mono({
   display: "swap",
 });
 
-import { db } from '@/app/lib/api-client';
+import { db } from "@/app/lib/api-client";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   let title = "Wannasingh Portfolio";
@@ -34,8 +36,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
   try {
     const { data: settings } = await db
-      .from('system_settings')
-      .select('site_title, site_description')
+      .from("system_settings")
+      .select("site_title, site_description")
       .single();
 
     if (settings) {
@@ -43,7 +45,10 @@ export async function generateMetadata(): Promise<Metadata> {
       description = settings.site_description || description;
     }
   } catch (e) {
-    console.warn("Failed to fetch metadata settings at build/render time, using defaults:", e);
+    console.warn(
+      "Failed to fetch metadata settings at build/render time, using defaults:",
+      e,
+    );
   }
 
   return {
@@ -68,33 +73,38 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className={`${inter.className} ${inter.variable} ${mono.variable} min-h-screen bg-background text-foreground antialiased`}>
+      <body
+        className={`${inter.className} ${inter.variable} ${mono.variable} min-h-screen bg-background text-foreground antialiased`}
+      >
         <ThemeProvider
-            attribute="class"
-            defaultTheme="ink"
-            themes={["ink", "paper", "blueprint", "terminal"]}
-            enableSystem={false}
-            disableTransitionOnChange
-          >
+          attribute="class"
+          defaultTheme="ink"
+          themes={["ink", "paper", "blueprint", "terminal"]}
+          enableSystem={false}
+          disableTransitionOnChange
+        >
           <AuthProvider>
-            <TooltipProvider delayDuration={200}>
-              <AppShell
-                bar={
-                  <SiteTerminal
-                    actions={
-                      <>
-                        <SiteNav />
-                        <BarDivider />
-                        <ThemeMenu />
-                        <AccountMenu />
-                      </>
-                    }
-                  />
-                }
-              >
-                {children}
-              </AppShell>
-            </TooltipProvider>
+            <UnreadProvider>
+              <TooltipProvider delayDuration={200}>
+                <AppShell
+                  bar={
+                    <SiteTerminal
+                      actions={
+                        <>
+                          <SiteNav />
+                          <BarDivider />
+                          <ThemeMenu />
+                          <InboxLinks />
+                          <AccountMenu />
+                        </>
+                      }
+                    />
+                  }
+                >
+                  {children}
+                </AppShell>
+              </TooltipProvider>
+            </UnreadProvider>
           </AuthProvider>
           <Toaster richColors position="bottom-right" />
         </ThemeProvider>

@@ -24,6 +24,11 @@ impl FieldErrors {
         self.0.is_empty()
     }
 
+    /// The message for one field, if it failed.
+    pub fn get(&self, field: &str) -> Option<&str> {
+        self.0.get(field).map(String::as_str)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&'static str, &str)> {
         self.0.iter().map(|(k, v)| (*k, v.as_str()))
     }
