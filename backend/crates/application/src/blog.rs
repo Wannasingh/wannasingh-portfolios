@@ -15,6 +15,7 @@ use portfolio_domain::post_media::{MediaItemKind, PostMedia};
 use portfolio_domain::{FieldErrors, Role, UserId};
 
 use crate::error::{AppError, InfraError};
+use crate::jobs::{Job, JobHandler, JobQueue};
 use crate::media::MediaStorage;
 use crate::ports::Session;
 
@@ -473,6 +474,8 @@ pub struct BlogService {
     repo: Arc<dyn BlogRepository>,
     /// Removes uploads a post stopped using; `None` when no bucket is configured.
     media: Option<Arc<dyn MediaStorage>>,
+    /// PF-11: where that clean-up is queued; `None` runs it during the request.
+    jobs: Option<Arc<dyn JobQueue>>,
 }
 
 fn new_slug(title: &str) -> String {
@@ -538,7 +541,16 @@ pub struct CommentInput<'a> {
 
 impl BlogService {
     pub fn new(repo: Arc<dyn BlogRepository>) -> Self {
-        Self { repo, media: None }
+        Self {
+            repo,
+            media: None,
+            jobs: None,
+        }
+    }
+
+    pub fn with_jobs(mut self, jobs: Option<Arc<dyn JobQueue>>) -> Self {
+        self.jobs = jobs;
+        self
     }
 
     pub fn with_media(mut self, media: Option<Arc<dyn MediaStorage>>) -> Self {
@@ -557,24 +569,49 @@ impl BlogService {
             .ok_or(AppError::NotFound)
     }
 
-    /// Deletes uploads the old version used that nothing references any more.
-    /// Best effort: a failure is logged and never fails the edit.
+    /// Deletes uploads the old version used that nothing references any more. Queued when
+    /// a job queue is configured (retried there on failure); otherwise, or when the queue
+    /// refuses it, run now. Never fails the edit.
     async fn release_media(&self, before: &[MediaKey], after: &[MediaKey]) {
-        let Some(storage) = &self.media else { return };
-        for key in before.iter().filter(|k| !after.contains(k)) {
-            match self.repo.media_referenced(key).await {
-                Ok(true) => {}
-                Ok(false) => match storage.delete(key).await {
-                    Ok(()) => tracing::info!(key = key.as_str(), "unused media deleted"),
-                    Err(e) => {
-                        tracing::warn!(key = key.as_str(), error = %e, "could not delete media")
-                    }
-                },
+        if self.media.is_none() {
+            return;
+        }
+        let keys: Vec<MediaKey> = before
+            .iter()
+            .filter(|k| !after.contains(k))
+            .cloned()
+            .collect();
+        if keys.is_empty() {
+            return;
+        }
+        let job = Job::ReleaseMedia { keys };
+        if let Some(queue) = &self.jobs {
+            match queue.enqueue(&job).await {
+                Ok(()) => return,
                 Err(e) => {
-                    tracing::warn!(key = key.as_str(), error = %e, "could not check media use")
+                    tracing::warn!(error = %e, "job queue refused the clean-up; running it now")
                 }
             }
         }
+        if let Err(e) = self.release_now(&job).await {
+            tracing::warn!(error = %e, "media clean-up failed");
+        }
+    }
+
+    /// Runs a release job; the first failure stops it (the job is safe to run again).
+    async fn release_now(&self, job: &Job) -> Result<(), AppError> {
+        let Job::ReleaseMedia { keys } = job;
+        let Some(storage) = &self.media else {
+            return Ok(());
+        };
+        for key in keys {
+            if self.repo.media_referenced(key).await? {
+                continue;
+            }
+            storage.delete(key).await?;
+            tracing::info!(key = key.as_str(), "unused media deleted");
+        }
+        Ok(())
     }
 
     pub async fn categories(&self) -> Result<Vec<Category>, AppError> {
@@ -1070,6 +1107,15 @@ fn category_error(error: CategoryWriteError) -> AppError {
 
 #[cfg(test)]
 mod service_tests;
+
+#[async_trait::async_trait]
+impl JobHandler for BlogService {
+    async fn handle(&self, job: &Job) -> Result<(), AppError> {
+        match job {
+            Job::ReleaseMedia { .. } => self.release_now(job).await,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

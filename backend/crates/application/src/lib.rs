@@ -7,6 +7,7 @@ pub mod auth;
 pub mod blog;
 pub mod cache;
 pub mod error;
+pub mod jobs;
 pub mod media;
 pub mod messages;
 pub mod moderation;

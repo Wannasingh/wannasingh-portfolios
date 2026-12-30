@@ -42,6 +42,8 @@ pub struct Config {
     pub redis_url: Option<String>,
     /// `REDIS_TIMEOUT_MS` (default 100): the most one cache call may add to a request.
     pub redis_timeout: Duration,
+    /// `AMQP_URL` (PF-11): the job queue; `None` runs background work during the request.
+    pub amqp_url: Option<String>,
 }
 
 impl Config {
@@ -73,6 +75,7 @@ impl std::fmt::Debug for Config {
             .field("admin_emails", &self.admin_emails.len())
             .field("redis_url", &self.redis_url.as_ref().map(|_| "***"))
             .field("redis_timeout", &self.redis_timeout)
+            .field("amqp_url", &self.amqp_url.as_ref().map(|_| "***"))
             .finish()
     }
 }
@@ -215,7 +218,18 @@ impl Config {
             });
         }
 
+        let amqp_url = read("AMQP_URL");
+        if let Some(url) = &amqp_url {
+            if !(url.starts_with("amqp://") || url.starts_with("amqps://")) {
+                return Err(ConfigError::Invalid {
+                    name: "AMQP_URL",
+                    reason: "must start with amqp:// or amqps://".into(),
+                });
+            }
+        }
+
         Ok(Self {
+            amqp_url,
             redis_url,
             redis_timeout: Duration::from_millis(redis_timeout_ms),
             public_base_url,
@@ -322,6 +336,21 @@ mod tests {
         let cfg = Config::from_lookup(lookup(&with)).expect("valid");
         assert_eq!(cfg.redis_url.as_deref(), Some("redis://redis:6379"));
         assert!(!format!("{cfg:?}").contains("redis:6379"));
+
+        let mut amqp = base.to_vec();
+        amqp.push(("AMQP_URL", "amqp://portfolio:secret-pass@rabbitmq:5672/%2f"));
+        let cfg = Config::from_lookup(lookup(&amqp)).expect("valid");
+        assert!(cfg.amqp_url.is_some());
+        assert!(!format!("{cfg:?}").contains("secret-pass"));
+        let mut bad_amqp = base.to_vec();
+        bad_amqp.push(("AMQP_URL", "redis://x"));
+        assert!(matches!(
+            Config::from_lookup(lookup(&bad_amqp)),
+            Err(ConfigError::Invalid {
+                name: "AMQP_URL",
+                ..
+            })
+        ));
 
         let mut bad = base.to_vec();
         bad.push(("REDIS_URL", "http://redis:6379"));

@@ -17,7 +17,7 @@ use portfolio_application::ports::SystemClock;
 use portfolio_infrastructure::{
     Argon2Hasher, Config, Database, GoogleOAuth, JwtTokens, MariaDbBlogRepository,
     MariaDbMessagingRepository, MariaDbModerationRepository, MariaDbUserRepository, R2Storage,
-    RedisCache,
+    RabbitJobs, RedisCache,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -88,10 +88,25 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let blog_repo: Arc<dyn portfolio_application::blog::BlogRepository> =
         Arc::new(MariaDbBlogRepository::new(db.clone()));
     let messaging = Arc::new(MariaDbMessagingRepository::new(db.clone()));
+    // PF-11: the blog service runs queued jobs; the queue is handed back to it afterwards.
+    let worker = BlogService::new(blog_repo.clone()).with_media(storage.clone());
+    let jobs: Option<Arc<dyn portfolio_application::jobs::JobQueue>> = match &config.amqp_url {
+        Some(url) => {
+            tracing::info!("job queue enabled");
+            Some(Arc::new(RabbitJobs::start(url.clone(), Arc::new(worker))))
+        }
+        None => {
+            tracing::warn!("AMQP_URL is not set: background work runs during the request");
+            None
+        }
+    };
+    let blog = BlogService::new(blog_repo.clone())
+        .with_media(storage.clone())
+        .with_jobs(jobs);
     let state = AppState {
         auth,
         media: MediaService::new(storage.clone(), Arc::new(SystemClock)),
-        blog: BlogService::new(blog_repo.clone()).with_media(storage),
+        blog: blog.clone(),
         moderation: ModerationService::new(
             Arc::new(MariaDbModerationRepository::new(db.clone())),
             blog_repo.clone(),

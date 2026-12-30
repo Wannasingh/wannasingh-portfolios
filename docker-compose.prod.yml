@@ -4,6 +4,8 @@
 #   PRODUCTION_ENV_FILE     <- path /                          (Next.js)
 #   PRODUCTION_API_ENV_FILE <- paths /, /Google_Auth and /R2   (Rust API only)
 #   PRODUCTION_TUNNEL_ENV_FILE <- path /Tunnel (TUNNEL_TOKEN; the tunnel container only)
+#   PRODUCTION_RABBITMQ_ENV_FILE <- RABBITMQ_DEFAULT_USER/PASS from /RabbitMQ (the broker only;
+#                              the API gets AMQP_URL from the same folder in its own file)
 # Database: Galera sg_osaka through the host socket (the firewall rejects container TCP to 3306):
 #   MARIADB_URL=mariadb://portfolio_app:<hex>@localhost/wannasingh_portfolio?socket=/run/mysqld/mysqld.sock
 services:
@@ -26,6 +28,8 @@ services:
       - /run/mysqld:/run/mysqld
     depends_on:
       redis:
+        condition: service_started
+      rabbitmq:
         condition: service_started
     read_only: true
     tmpfs:
@@ -62,6 +66,42 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  # PF-11: this environment's job queue (media clean-up after post edits, retried on
+  # failure). Compose network only, durable queues on the named volume. The user and password
+  # are created on the volume's first start; changing them later means resetting the volume.
+  # The API still works without it (it then does the work during the request).
+  rabbitmq:
+    image: rabbitmq:4.2-alpine@sha256:260a1a45e055e8481ca5665bc4468e94b094200f6a58f11e3be0839adf702011
+    container_name: wannasingh-rabbitmq-production
+    hostname: rabbitmq
+    restart: unless-stopped
+    user: "100:101"
+    env_file:
+      - ${PRODUCTION_RABBITMQ_ENV_FILE:?set by the Jenkins deploy from infisical export}
+    environment:
+      - RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS=-rabbit vm_memory_high_watermark {absolute,268435456}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     logging:
       driver: "json-file"
       options:
@@ -123,3 +163,6 @@ services:
       options:
         max-size: "20m"
         max-file: "3"
+
+volumes:
+  rabbitmq-data:
