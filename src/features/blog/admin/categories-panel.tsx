@@ -212,6 +212,7 @@ export function CategoriesPanel({
         ))}
       </ul>
       <form
+        method="post"
         className="flex items-center gap-4"
         onSubmit={(e) => {
           e.preventDefault();

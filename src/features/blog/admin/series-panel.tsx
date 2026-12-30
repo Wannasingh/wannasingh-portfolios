@@ -36,6 +36,7 @@ function SeriesForm({
   const [form, setForm] = useState(initial);
   return (
     <form
+      method="post"
       className="flex flex-1 flex-wrap items-center gap-3"
       onSubmit={(e) => {
         e.preventDefault();

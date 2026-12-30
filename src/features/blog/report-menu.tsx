@@ -87,7 +87,7 @@ export function ReportMenu({
         </button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-4">
-        <form onSubmit={submit}>
+        <form method="post" onSubmit={submit}>
           <fieldset>
             <legend className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
               Why are you reporting this?

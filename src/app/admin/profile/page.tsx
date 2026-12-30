@@ -163,7 +163,7 @@ export default function AdminProfilePage() {
                     <CardTitle>Personal Information</CardTitle>
                 </CardHeader>
                 <CardContent>
-                    <form onSubmit={handleSave} className="space-y-6">
+                    <form method="post" onSubmit={handleSave} className="space-y-6">
                         {/* Profile Photo Upload */}
                         <div className="flex flex-col md:flex-row items-center gap-6 pb-6 border-b">
                             <div className="relative w-28 h-28 rounded-md overflow-hidden border bg-muted flex items-center justify-center shrink-0">

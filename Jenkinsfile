@@ -266,7 +266,11 @@ pipeline {
                             set -eu
                             docker create --name "$CI_ID-zap" --network "$CI_ID-net" "$ZAP" \
                                 zap-baseline.py -t http://portfolio:3000 -c rules.tsv -I -r zap-report.html >/dev/null
-                            docker cp zap/rules.tsv "$CI_ID-zap:/zap/wrk/rules.tsv"
+                            # The image has no /zap/wrk: copying a folder creates it. World-writable so
+                            # the image's zap user (uid 1000) can write the report into it.
+                            wrk="$(mktemp -d)"; mkdir "$wrk/wrk"; cp zap/rules.tsv "$wrk/wrk/rules.tsv"
+                            chmod 0777 "$wrk/wrk"; chmod 0644 "$wrk/wrk/rules.tsv"
+                            docker cp "$wrk/wrk" "$CI_ID-zap:/zap/wrk"; rm -rf "$wrk"
                             rc=0; docker start -a "$CI_ID-zap" || rc=$?
                             docker cp "$CI_ID-zap:/zap/wrk/zap-report.html" ./zap-report.html || true
                             docker rm -f "$CI_ID-zap" >/dev/null

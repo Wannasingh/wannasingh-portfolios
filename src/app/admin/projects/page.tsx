@@ -256,7 +256,7 @@ export default function AdminProjectsPage() {
                     <DialogHeader>
                         <DialogTitle>{currentProject.id ? "Edit Project" : "New Project"}</DialogTitle>
                     </DialogHeader>
-                    <form onSubmit={handleSave} className="space-y-6 py-4">
+                    <form method="post" onSubmit={handleSave} className="space-y-6 py-4">
                          
                         {/* Image Upload Section */}
                         <div className="space-y-2">

@@ -67,6 +67,7 @@ function ProfileForm({ user }: Readonly<{ user: CurrentUser }>) {
 
   return (
     <form
+      method="post"
       className="space-y-5 pt-3"
       noValidate
       onSubmit={(e) => {
@@ -132,6 +133,7 @@ function PasswordForm({ user }: Readonly<{ user: CurrentUser }>) {
 
   return (
     <form
+      method="post"
       className="space-y-5 pt-3"
       noValidate
       onSubmit={(e) => {
