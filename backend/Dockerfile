@@ -21,7 +21,7 @@ RUN cargo install --locked cargo-audit@0.23.0
 RUN cargo fmt --check \
  && cargo clippy --all-targets --locked -- -D warnings \
  && CI=true INSTA_UPDATE=no cargo test --locked \
- && cargo test --locked -p portfolio-api --test mariadb --no-run
+ && cargo test --locked -p portfolio-api --test mariadb --test redis --no-run
 # Runs against a live advisory database; kept separate so a cache hit never skips it.
 ARG AUDIT_DATE=unset
 RUN echo "advisories as of ${AUDIT_DATE}" && cargo audit --deny unsound --deny yanked \
@@ -29,9 +29,9 @@ RUN echo "advisories as of ${AUDIT_DATE}" && cargo audit --deny unsound --deny y
       echo "libsqlite3-sys is now built in: remove RUSTSEC-2026-0459 from backend/.cargo/audit.toml"; exit 1; \
     fi
 
-# testcontainers suite: Jenkins runs this image with the Docker socket (see Jenkinsfile).
+# testcontainers suites (MariaDB, Redis): Jenkins runs this image with the Docker socket (see Jenkinsfile).
 FROM tester AS integration
-CMD ["cargo", "test", "--locked", "-p", "portfolio-api", "--test", "mariadb", "--", "--include-ignored"]
+CMD ["cargo", "test", "--locked", "-p", "portfolio-api", "--test", "mariadb", "--test", "redis", "--", "--include-ignored"]
 
 # cargo-mutants over domain + application (backend/.cargo/mutants.toml).
 FROM source AS mutants

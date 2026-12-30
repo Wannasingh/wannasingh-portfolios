@@ -54,6 +54,7 @@ pub fn app(db: Database, cookie_secure: bool, admin_emails: &[&str]) -> Router {
         health: Arc::new(db),
         cookies: CookieSettings::new(cookie_secure, TEST_SECRET),
         login_throttle: LoginThrottle::default(),
+        cache: None,
     })
 }
 
