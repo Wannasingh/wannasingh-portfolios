@@ -74,7 +74,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some(url) => {
             let prefix = config.cache_prefix();
             tracing::info!(%prefix, "response cache enabled");
-            Some(CacheLayer::new(Arc::new(RedisCache::start(url, prefix)?)))
+            Some(CacheLayer::new(Arc::new(RedisCache::start(
+                url,
+                prefix,
+                config.redis_timeout,
+            )?)))
         }
         None => {
             tracing::warn!("REDIS_URL is not set: every read goes to the database");

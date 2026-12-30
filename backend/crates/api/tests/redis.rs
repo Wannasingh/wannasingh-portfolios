@@ -83,8 +83,12 @@ async fn an_outage_answers_nothing_quickly() {
 #[ignore = "needs Docker"]
 async fn starting_without_redis_does_not_block() {
     let started = Instant::now();
-    let cache =
-        RedisCache::start("redis://127.0.0.1:9", "portfolio:none.test:".into()).expect("valid url");
+    let cache = RedisCache::start(
+        "redis://127.0.0.1:9",
+        "portfolio:none.test:".into(),
+        Duration::from_millis(100),
+    )
+    .expect("valid url");
     assert_eq!(cache.generation().await, None);
     assert_eq!(cache.get("k").await, None);
     assert!(started.elapsed() < Duration::from_millis(500));

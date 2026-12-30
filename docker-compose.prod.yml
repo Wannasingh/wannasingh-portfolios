@@ -18,10 +18,15 @@ services:
       - ${PRODUCTION_API_ENV_FILE:?set by the Jenkins deploy from infisical export}
     environment:
       - API_BIND_ADDR=0.0.0.0:8080
+      # PF-10: response cache (the redis service below); the API runs without it if it is down.
+      - REDIS_URL=redis://redis:6379
       - LOG_FORMAT=json
       - COOKIE_SECURE=true
     volumes:
       - /run/mysqld:/run/mysqld
+    depends_on:
+      redis:
+        condition: service_started
     read_only: true
     tmpfs:
       - /tmp
@@ -34,6 +39,34 @@ services:
       options:
         max-size: "20m"
         max-file: "3"
+
+  # PF-10: this environment's own cache, on the compose network only (no host port), memory
+  # only (nothing written to disk), evicting least-recently-used keys at 64 MB. Losing it
+  # loses nothing: the API rebuilds every entry from MariaDB.
+  redis:
+    image: redis:8.4-alpine@sha256:0c0e8ac24792a847348f32f0f319315f450ce05b497cc5ca73aaaa60021e3b45
+    container_name: wannasingh-redis-production
+    restart: unless-stopped
+    user: "999:1000"
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb",
+              "--maxmemory-policy", "allkeys-lru", "--protected-mode", "no"]
+    read_only: true
+    tmpfs:
+      - /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "2"
 
   portfolio:
     image: ${PORTFOLIO_IMAGE:?set by the Jenkins deploy}

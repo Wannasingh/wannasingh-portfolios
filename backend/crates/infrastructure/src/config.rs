@@ -40,6 +40,8 @@ pub struct Config {
     pub admin_emails: Vec<String>,
     /// `REDIS_URL` (PF-10): the response cache; `None` serves everything from the database.
     pub redis_url: Option<String>,
+    /// `REDIS_TIMEOUT_MS` (default 100): the most one cache call may add to a request.
+    pub redis_timeout: Duration,
 }
 
 impl Config {
@@ -70,6 +72,7 @@ impl std::fmt::Debug for Config {
             .field("r2", &self.r2)
             .field("admin_emails", &self.admin_emails.len())
             .field("redis_url", &self.redis_url.as_ref().map(|_| "***"))
+            .field("redis_timeout", &self.redis_timeout)
             .finish()
     }
 }
@@ -204,8 +207,17 @@ impl Config {
             }
         }
 
+        let redis_timeout_ms: u64 = parse_or(read("REDIS_TIMEOUT_MS"), "REDIS_TIMEOUT_MS", 100)?;
+        if !(5..=2000).contains(&redis_timeout_ms) {
+            return Err(ConfigError::Invalid {
+                name: "REDIS_TIMEOUT_MS",
+                reason: "must be between 5 and 2000".into(),
+            });
+        }
+
         Ok(Self {
             redis_url,
+            redis_timeout: Duration::from_millis(redis_timeout_ms),
             public_base_url,
             google,
             r2,
