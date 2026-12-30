@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TagFilter } from "@/components/ui/tag-filter";
-import { useAsync } from "@/hooks/use-async";
+import { useApiQuery, useBlogChanged } from "@/hooks/use-api-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { errorMessage } from "@/lib/api/client";
 import { adminBlogApi } from "@/lib/api/endpoints";
 import type { Report, ReportAction, ReportStatus } from "@/lib/api/types";
@@ -39,7 +40,10 @@ const control =
 
 export default function ReportsAdminPage() {
   const [status, setStatus] = useState<ReportStatus | null>("open");
-  const reports = useAsync(() => adminBlogApi.reports(status ?? "all"), [status]);
+  const reports = useApiQuery(queryKeys.adminReports(status ?? "all"), () =>
+    adminBlogApi.reports(status ?? "all"),
+  );
+  const changed = useBlogChanged();
 
   return (
     <PageColumn className="max-w-3xl">
@@ -97,7 +101,7 @@ export default function ReportsAdminPage() {
           <ul className="divide-y divide-dashed divide-border border-y border-dashed border-border">
             {reports.data.map((report) => (
               <li key={report.id}>
-                <ReportRow report={report} onDone={reports.reload} />
+                <ReportRow report={report} onDone={changed} />
               </li>
             ))}
           </ul>

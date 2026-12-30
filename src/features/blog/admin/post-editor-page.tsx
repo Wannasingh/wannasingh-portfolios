@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import { useAsync } from "@/hooks/use-async";
+import { useApiQuery, useBlogChanged } from "@/hooks/use-api-query";
+import { queryKeys } from "@/lib/api/query-keys";
 import { adminBlogApi, blogApi } from "@/lib/api/endpoints";
 import type {
   AdminPost,
@@ -72,13 +73,18 @@ const selectClass =
 export default function PostEditorPage({
   id,
 }: Readonly<{ id: number | null }>) {
-  const loaded = useAsync(
-    async () => ({
-      post: id === null ? null : await adminBlogApi.post(id),
-      categories: await blogApi.categories(),
-      series: await blogApi.series(),
-    }),
-    [id],
+  // Frozen: the form below is built from this once; a background refresh must not touch it.
+  const loaded = useApiQuery(
+    queryKeys.adminEditor(id),
+    async () => {
+      const [post, categories, series] = await Promise.all([
+        id === null ? Promise.resolve(null) : adminBlogApi.post(id),
+        blogApi.categories(),
+        blogApi.series(),
+      ]);
+      return { post, categories, series };
+    },
+    { frozen: true },
   );
 
   return (
@@ -112,6 +118,7 @@ function Editor({
   series,
 }: Readonly<{ post: AdminPost | null; categories: Category[]; series: Series[] }>) {
   const router = useRouter();
+  const changed = useBlogChanged();
   const [post, setPost] = useState(initialPost);
   const [form, setForm] = useState<UpsertPostRequest>(
     initialPost ? fromPost(initialPost) : EMPTY,
@@ -149,6 +156,7 @@ function Editor({
         setPost(result);
         setForm(next);
         setSaved(next);
+        changed();
         toast.success(
           status === "published"
             ? post?.status === "published"
@@ -163,7 +171,7 @@ function Editor({
         setBusy(false);
       }
     },
-    [form, post, router],
+    [changed, form, post, router],
   );
 
   // ⌘S / Ctrl+S saves without changing the status.
@@ -188,6 +196,7 @@ function Editor({
       );
       set("category_id", created.id);
       setNewCategory(null);
+      changed();
     } catch (err) {
       const e = toFormErrors(err);
       toast.error(
@@ -201,6 +210,7 @@ function Editor({
     setBusy(true);
     try {
       await adminBlogApi.deletePost(post.id);
+      changed();
       toast.success("Post deleted");
       router.replace("/admin/blog");
     } catch (err) {
