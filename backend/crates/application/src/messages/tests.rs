@@ -219,6 +219,19 @@ async fn starting_a_conversation_opens_it_once_per_pair() {
 }
 
 #[tokio::test]
+async fn usernames_up_to_fifty_characters_reach_the_lookup() {
+    let (svc, _) = service();
+    let fifty = "a".repeat(50);
+    let at_limit = svc.start(&me(ALICE), &fifty).await.unwrap_err();
+    assert!(
+        !matches!(at_limit, AppError::Validation(_)),
+        "50 characters is allowed (then not found): {at_limit:?}"
+    );
+    let over = svc.start(&me(ALICE), &"a".repeat(51)).await.unwrap_err();
+    assert!(matches!(over, AppError::Validation(_)));
+}
+
+#[tokio::test]
 async fn nobody_messages_themselves_an_unknown_user_or_someone_who_blocked_them() {
     let (svc, repo) = service();
     let own = svc.start(&me(ALICE), "alice").await.unwrap_err();
@@ -344,6 +357,13 @@ async fn pages_ask_for_one_extra_row_and_hand_back_a_cursor() {
         .unwrap();
     assert_eq!(last.items.len(), 1);
     assert_eq!(last.next_cursor, None);
+    // Exactly a full page left: no cursor to an empty page.
+    let exact = svc
+        .messages(&me(BOB), id, Some("3"), Some(2))
+        .await
+        .unwrap();
+    assert_eq!(exact.items.iter().map(|m| m.id).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(exact.next_cursor, None);
     assert!(matches!(
         svc.messages(&me(BOB), id, Some("x"), None)
             .await
