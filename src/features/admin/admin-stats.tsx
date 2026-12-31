@@ -18,10 +18,10 @@ export function AdminStats() {
 
     useEffect(() => {
         async function fetchCounts() {
-            const { count: projectsCount } = await db.from('projects').select('*', { count: 'exact', head: true });
-            const { count: skillsCount } = await db.from('skills').select('*', { count: 'exact', head: true });
-            const { count: expCount } = await db.from('experiences').select('*', { count: 'exact', head: true });
-            const { count: availCount } = await db.from('availability').select('*', { count: 'exact', head: true });
+            const { count: projectsCount } = await db.from('projects').select('*', { count: 'exact', head: true }).execute();
+            const { count: skillsCount } = await db.from('skills').select('*', { count: 'exact', head: true }).execute();
+            const { count: expCount } = await db.from('experiences').select('*', { count: 'exact', head: true }).execute();
+            const { count: availCount } = await db.from('availability').select('*', { count: 'exact', head: true }).execute();
 
             setCounts({
                 projects: projectsCount || 0,
@@ -31,7 +31,7 @@ export function AdminStats() {
             });
             setLoading(false);
         }
-        fetchCounts();
+        void fetchCounts();
     }, []);
 
     const stats = [

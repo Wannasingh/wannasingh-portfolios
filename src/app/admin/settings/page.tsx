@@ -34,7 +34,7 @@ export default function AdminSettingsPage() {
     const router = useRouter();
 
     useEffect(() => {
-        fetchSettings();
+        void fetchSettings();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -48,7 +48,7 @@ export default function AdminSettingsPage() {
         const { data, error } = await db
             .from('system_settings')
             .select('*')
-            .single();
+            .single().execute();
         
         if (data) {
             setSettings(data);
@@ -75,7 +75,7 @@ export default function AdminSettingsPage() {
                 maintenance_mode: settings.maintenance_mode,
                 google_analytics_id: settings.google_analytics_id
             })
-            .eq('id', settings.id);
+            .eq('id', settings.id).execute();
 
         if (error) {
             toast.error("Failed to save settings");

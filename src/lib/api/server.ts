@@ -8,13 +8,11 @@ import { cookies } from "next/headers";
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api/client";
 import type { Feed } from "@/lib/api/types";
+import { backendUrl } from "@/lib/api/backend-url";
 
 const SESSION_COOKIE = "wsh_session";
 const SERVER_TIMEOUT_MS = 3000;
 
-function backendUrl(): string {
-  return (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
-}
 
 export async function sessionCookie(): Promise<string | undefined> {
   return (await cookies()).get(SESSION_COOKIE)?.value;

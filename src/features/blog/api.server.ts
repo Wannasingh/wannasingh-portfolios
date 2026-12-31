@@ -2,13 +2,8 @@
 // read as the signed-in reader use lib/api/server.ts. The browser uses blogApi.
 
 import type { Feed, PostSummary } from "@/lib/api/types";
+import { backendUrl } from "@/lib/api/backend-url";
 
-function backendUrl(): string {
-  return (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(
-    /\/+$/,
-    "",
-  );
-}
 
 async function getJson<T>(path: string, revalidate: number): Promise<T | null> {
   try {

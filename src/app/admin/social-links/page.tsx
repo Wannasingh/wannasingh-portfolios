@@ -29,8 +29,8 @@ export default function AdminSocialLinksPage() {
     const iconOptions = ["FaInstagram", "FaFacebookSquare", "FaSquareXTwitter", "FaLinkedin", "FaGithub", "FaYoutube"];
 
     useEffect(() => {
-        checkAuth();
-        fetchSocialLinks();
+        void checkAuth();
+        void fetchSocialLinks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -43,31 +43,31 @@ export default function AdminSocialLinksPage() {
         const { data, error } = await dbAdmin
             .from("social_links")
             .select("*")
-            .order("display_order", { ascending: true });
+            .order("display_order", { ascending: true }).execute();
 
         if (!error) setSocialLinks(data || []);
         setLoading(false);
     }
 
     async function handleDelete(id: string) {
-        const { error } = await dbAdmin.from("social_links").delete().eq("id", id);
+        const { error } = await dbAdmin.from("social_links").delete().eq("id", id).execute();
         if (!error) {
-            fetchSocialLinks();
+            void fetchSocialLinks();
             setDeleteDialog({ open: false, id: null });
         }
     }
 
     async function handleSave() {
         if (editingId === "new") {
-            const { error } = await dbAdmin.from("social_links").insert([formData]);
+            const { error } = await dbAdmin.from("social_links").insert([formData]).execute();
             if (error) return;
         } else {
-            const { error } = await dbAdmin.from("social_links").update(formData).eq("id", editingId);
+            const { error } = await dbAdmin.from("social_links").update(formData).eq("id", editingId).execute();
             if (error) return;
         }
         setEditingId(null);
         setFormData({});
-        fetchSocialLinks();
+        void fetchSocialLinks();
     }
 
     if (loading) {

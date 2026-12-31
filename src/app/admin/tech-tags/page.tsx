@@ -22,8 +22,8 @@ export default function AdminTechTagsPage() {
     const colors = ["blue", "green", "red", "purple", "orange", "pink", "yellow", "cyan", "gray", "teal"];
 
     useEffect(() => {
-        checkAuth();
-        fetchTechTags();
+        void checkAuth();
+        void fetchTechTags();
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -37,31 +37,31 @@ export default function AdminTechTagsPage() {
             .from("tech_tags")
             .select("*")
             .order("category", { ascending: true })
-            .order("display_order", { ascending: true });
+            .order("display_order", { ascending: true }).execute();
 
         if (!error) setTechTags(data || []);
         setLoading(false);
     }
 
     async function handleDelete(id: string) {
-        const { error } = await dbAdmin.from("tech_tags").delete().eq("id", id);
+        const { error } = await dbAdmin.from("tech_tags").delete().eq("id", id).execute();
         if (!error) {
-            fetchTechTags();
+            void fetchTechTags();
             setDeleteDialog({ open: false, id: null });
         }
     }
 
     async function handleSave() {
         if (editingId === "new") {
-            const { error } = await dbAdmin.from("tech_tags").insert([formData]);
+            const { error } = await dbAdmin.from("tech_tags").insert([formData]).execute();
             if (error) return;
         } else {
-            const { error } = await dbAdmin.from("tech_tags").update(formData).eq("id", editingId);
+            const { error } = await dbAdmin.from("tech_tags").update(formData).eq("id", editingId).execute();
             if (error) return;
         }
         setEditingId(null);
         setFormData({});
-        fetchTechTags();
+        void fetchTechTags();
     }
 
     if (loading) {

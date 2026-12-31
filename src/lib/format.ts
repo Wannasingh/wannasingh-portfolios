@@ -111,8 +111,59 @@ export function headingId(text: string): string {
     .toLowerCase()
     .normalize("NFKC")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-    .replace(/^-+|-+$/g, "")
+    .split("-")
+    .filter(Boolean)
+    .join("-")
     .slice(0, 80);
+}
+
+/** `value` without any trailing `char` ("https://x//" → "https://x"). Linear, no regex. */
+export function trimTrailing(value: string, char: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === char) end--;
+  return value.slice(0, end);
+}
+
+/**
+ * Plain text of one line of inline Markdown: emphasis and code marks dropped, `[text](url)`
+ * kept as `text`. A hand-written scan instead of a regex, so a line full of unmatched `[`
+ * cannot make it backtrack.
+ */
+export function stripInlineMarkdown(line: string): string {
+  let out = "";
+  let i = 0;
+  while (i < line.length) {
+    const ch = line[i];
+    if (ch === "*" || ch === "_" || ch === "`" || ch === "~") {
+      i++;
+      continue;
+    }
+    if (ch === "[") {
+      const close = line.indexOf("]", i + 1);
+      if (close !== -1 && line[close + 1] === "(") {
+        const end = line.indexOf(")", close + 2);
+        if (end !== -1) {
+          out += line.slice(i + 1, close);
+          i = end + 1;
+          continue;
+        }
+      }
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+/** `## Title ##` → [2, "Title"]; null when the line is not a level 1–3 ATX heading. */
+function atxHeading(line: string): [number, string] | null {
+  let level = 0;
+  while (level < line.length && line[level] === "#") level++;
+  if (level < 1 || level > 3) return null;
+  const rest = line.slice(level);
+  if (rest.length === 0 || (rest[0] !== " " && rest[0] !== "\t")) return null;
+  const text = trimTrailing(rest.trimEnd(), "#").trim();
+  return text ? [level, text] : null;
 }
 
 export interface Heading {
@@ -129,16 +180,16 @@ export function markdownHeadings(markdown: string): Heading[] {
   for (const line of markdown.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fenced = !fenced;
     if (fenced) continue;
-    const match = /^(#{1,3})\s+(.+?)\s*#*\s*$/.exec(line);
+    const match = atxHeading(line);
     if (!match) continue;
-    const text = match[2].replace(/[*_`~]|\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
+    const text = stripInlineMarkdown(match[1]).trim();
     const base = headingId(text) || "section";
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     headings.push({
       id: n === 0 ? base : `${base}-${n}`,
       text,
-      level: match[1].length === 3 ? 3 : 2,
+      level: match[0] === 3 ? 3 : 2,
     });
   }
   return headings;

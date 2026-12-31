@@ -113,6 +113,13 @@ interface SelectOptions {
   head?: boolean;
 }
 
+/** What a query answers; `count` is set for selects (rows returned). */
+export interface QueryResult {
+  data: any;
+  error: any;
+  count?: number;
+}
+
 class QueryBuilder {
   private desc: QueryDescription;
   private headFlag = false;
@@ -174,7 +181,8 @@ class QueryBuilder {
     return this;
   }
 
-  async execute() {
+  /** Runs the query. Every chain ends with `.execute()` (the builder is not awaitable). */
+  async execute(): Promise<QueryResult> {
     let result: { data: any; error: any };
     
     if (typeof window === 'undefined') {
@@ -215,16 +223,6 @@ class QueryBuilder {
     return result;
   }
 
-  // Standard thenable interface to support direct await
-  async then(onfulfilled: (value: any) => any, onrejected?: (reason: any) => any) {
-    try {
-      const result = await this.execute();
-      return onfulfilled(result);
-    } catch (err) {
-      if (onrejected) return onrejected(err);
-      throw err;
-    }
-  }
 }
 
 export const db = {

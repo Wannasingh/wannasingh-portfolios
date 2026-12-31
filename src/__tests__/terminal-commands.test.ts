@@ -56,4 +56,13 @@ describe("site terminal commands", () => {
     const lines = await findCommand("select")!.run(["*", "from", "users"], ctx());
     expect(lines[0]?.text).toMatch(/SELECT command denied/);
   });
+
+  it("select rejects malformed SQL without a regex (PF-36)", async () => {
+    for (const args of [["*"], ["from", "posts"], ["*", "from", "posts", "limit"], ["*", "from", "posts", "limit", "x"], ["*", "from", "posts", "where", "1"]]) {
+      const lines = await findCommand("select")!.run(args, ctx());
+      expect(lines[0]?.text).toMatch(/ERROR 1064/);
+    }
+    const denied = await findCommand("select")!.run(["*", "FROM", "users", "LIMIT", "5;"], ctx());
+    expect(denied[0]?.text).toMatch(/SELECT command denied/);
+  });
 });

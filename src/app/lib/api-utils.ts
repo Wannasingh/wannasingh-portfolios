@@ -52,7 +52,7 @@ export function secureJsonResponse(body: any, init?: ResponseInit): NextResponse
   
   // 3. Generate Checksums and Signatures
   const signature = signPayload(bodyString);
-  const etag = crypto.createHash('md5').update(bodyString).digest('hex');
+  const etag = crypto.createHash('sha256').update(bodyString).digest('hex').slice(0, 32);
 
   // 4. Construct Headers
   const headers = new Headers(init?.headers);

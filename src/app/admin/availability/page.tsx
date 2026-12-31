@@ -31,7 +31,7 @@ export default function AdminAvailabilityPage() {
   const router = useRouter();
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -45,7 +45,7 @@ export default function AdminAvailabilityPage() {
     const { data, error } = await db
       .from('availability')
       .select('*')
-      .order('display_order', { ascending: true });
+      .order('display_order', { ascending: true }).execute();
 
     if (error) {
        toast.error("Failed to load availability data");
@@ -71,12 +71,12 @@ export default function AdminAvailabilityPage() {
   const handleDelete = async (id: string) => {
       if(!confirm("Delete this option?")) return;
 
-      const { error } = await dbAdmin.from('availability').delete().eq('id', id);
+      const { error } = await dbAdmin.from('availability').delete().eq('id', id).execute();
       if(error) {
           toast.error("Failed to delete");
       } else {
           toast.success("Deleted");
-          fetchData();
+          void fetchData();
       }
   }
 
@@ -91,10 +91,10 @@ export default function AdminAvailabilityPage() {
 
       let error;
       if (currentItem.id) {
-         const res = await dbAdmin.from('availability').update(payload).eq('id', currentItem.id);
+         const res = await dbAdmin.from('availability').update(payload).eq('id', currentItem.id).execute();
          error = res.error;
       } else {
-         const res = await dbAdmin.from('availability').insert([payload]);
+         const res = await dbAdmin.from('availability').insert([payload]).execute();
          error = res.error;
       }
 
@@ -104,7 +104,7 @@ export default function AdminAvailabilityPage() {
       } else {
           toast.success("Saved successfully");
           setIsDialogOpen(false);
-          fetchData();
+          void fetchData();
       }
       setSaving(false);
   }

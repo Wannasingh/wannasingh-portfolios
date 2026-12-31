@@ -45,7 +45,7 @@ export function parseMariaDbUrl(url: string): PoolOptions {
       : undefined;
 
   return {
-    ...(socketPath ? { socketPath } : { host: parsed.hostname, port: parsed.port ? parseInt(parsed.port, 10) : 3306 }),
+    ...(socketPath ? { socketPath } : { host: parsed.hostname, port: parsed.port ? Number.parseInt(parsed.port, 10) : 3306 }),
     user: decodeURIComponent(parsed.username),
     password: decodeURIComponent(parsed.password),
     database,
@@ -88,7 +88,7 @@ function createPool(url: string, connectionLimit: number): Pool {
 }
 
 function poolSize(): number {
-  return parseInt(process.env.DB_MAX_CONNS || '10', 10);
+  return Number.parseInt(process.env.DB_MAX_CONNS || '10', 10);
 }
 
 function getPrimary(): Pool {

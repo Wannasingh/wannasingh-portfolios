@@ -47,7 +47,7 @@ export default function AdminSkillsPage() {
   const router = useRouter();
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -64,7 +64,7 @@ export default function AdminSkillsPage() {
         *,
         skills (*)
       `)
-      .order('display_order', { ascending: true });
+      .order('display_order', { ascending: true }).execute();
 
     if (error) {
        toast.error("Failed to load skills");
@@ -95,24 +95,24 @@ export default function AdminSkillsPage() {
       
       let error;
       if (currentCat.id) {
-          const res = await dbAdmin.from('skill_categories').update(payload).eq('id', currentCat.id);
+          const res = await dbAdmin.from('skill_categories').update(payload).eq('id', currentCat.id).execute();
           error = res.error;
       } else {
-          const res = await dbAdmin.from('skill_categories').insert([payload]);
+          const res = await dbAdmin.from('skill_categories').insert([payload]).execute();
           error = res.error;
       }
 
       if(error) toast.error("Failed to save category");
-      else { toast.success("Category saved"); setIsCatDialogOpen(false); fetchData(); }
+      else { toast.success("Category saved"); setIsCatDialogOpen(false); void fetchData(); }
       setSaving(false);
   };
   const handleDeleteCat = async (id: string) => {
       if(!confirm("Delete category? This will delete all skills inside it!")) return;
       // Note: Cascade delete should handle skills if configured, otherwise needs manual delete
       // Assuming cascade for now or manual
-      const { error } = await dbAdmin.from('skill_categories').delete().eq('id', id);
+      const { error } = await dbAdmin.from('skill_categories').delete().eq('id', id).execute();
       if(error) toast.error("Failed to delete category");
-      else { toast.success("Category deleted"); fetchData(); }
+      else { toast.success("Category deleted"); void fetchData(); }
   };
 
   // --- Skill Handlers ---
@@ -138,22 +138,22 @@ export default function AdminSkillsPage() {
       
       let error;
       if (currentSkill.id) {
-          const res = await dbAdmin.from('skills').update(payload).eq('id', currentSkill.id);
+          const res = await dbAdmin.from('skills').update(payload).eq('id', currentSkill.id).execute();
           error = res.error;
       } else {
-          const res = await dbAdmin.from('skills').insert([payload]);
+          const res = await dbAdmin.from('skills').insert([payload]).execute();
           error = res.error;
       }
 
       if(error) toast.error("Failed to save skill");
-      else { toast.success("Skill saved"); setIsSkillDialogOpen(false); fetchData(); }
+      else { toast.success("Skill saved"); setIsSkillDialogOpen(false); void fetchData(); }
       setSaving(false);
   };
   const handleDeleteSkill = async (id: string) => {
       if(!confirm("Delete skill?")) return;
-      const { error } = await dbAdmin.from('skills').delete().eq('id', id);
+      const { error } = await dbAdmin.from('skills').delete().eq('id', id).execute();
       if(error) toast.error("Failed to delete skill");
-      else { toast.success("Skill deleted"); fetchData(); }
+      else { toast.success("Skill deleted"); void fetchData(); }
   };
 
 

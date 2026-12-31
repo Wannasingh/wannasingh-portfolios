@@ -23,7 +23,7 @@ export default function AdminLayout({
   const isBlogEditor = pathname?.startsWith("/admin/blog") ?? false;
 
   useEffect(() => {
-    if (!isBlogEditor) checkUser();
+    if (!isBlogEditor) void checkUser();
   }, [pathname, isBlogEditor]);
 
   async function checkUser() {
