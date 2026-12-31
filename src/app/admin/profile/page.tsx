@@ -69,7 +69,7 @@ export default function AdminProfilePage() {
   }
 
   useEffect(() => {
-    checkUserAndFetch();
+    void checkUserAndFetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -84,7 +84,7 @@ export default function AdminProfilePage() {
     const { data, error } = await db
       .from('profile')
       .select('*')
-      .single();
+      .single().execute();
 
     if (error) {
        console.error(error);
@@ -125,7 +125,7 @@ export default function AdminProfilePage() {
             about_evolution_title: profile.about_evolution_title,
             about_evolution_subtitle: profile.about_evolution_subtitle
         })
-        .eq('id', profile.id);
+        .eq('id', profile.id).execute();
 
       if (error) {
           toast.error("Failed to update profile");

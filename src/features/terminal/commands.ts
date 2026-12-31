@@ -7,6 +7,7 @@ import { getProfile } from "@/features/profile/api";
 import { STACK } from "@/features/profile/cv";
 import { postHref } from "@/features/blog/category-color";
 import { ApiError } from "@/lib/api/client";
+import { trimTrailing } from "@/lib/format";
 import type { CurrentUser } from "@/lib/api/types";
 import { THEMES, isThemeId, type ThemeId } from "@/lib/themes";
 
@@ -81,8 +82,24 @@ function resolveDir(arg: string | undefined, pathname: string): string | null {
     parts.pop();
     return `/${parts.join("/")}`;
   }
-  const name = arg.replace(/^~\//, "").replace(/\/+$/, "");
+  const name = trimTrailing(arg.startsWith("~/") ? arg.slice(2) : arg, "/");
   return DIRECTORIES[name] ?? null;
+}
+
+/**
+ * `select <columns> from <table> [limit n]` (the words after `select`), lower-cased, one
+ * optional trailing `;`. Split on whitespace and read word by word, so no regex can backtrack.
+ */
+function parseSelect(args: string[]): { table: string; limitRaw?: string } | null {
+  const words = trimTrailing(args.join(" ").toLowerCase().trim(), ";").split(/\s+/).filter(Boolean);
+  const from = words.indexOf("from");
+  if (from < 1) return null;
+  const rest = words.slice(from + 1);
+  const table = rest[0];
+  if (!table || !/^\w+$/.test(table)) return null;
+  if (rest.length === 1) return { table };
+  if (rest.length === 3 && rest[1] === "limit" && /^\d+$/.test(rest[2])) return { table, limitRaw: rest[2] };
+  return null;
 }
 
 function offline(e: unknown): Line {
@@ -244,10 +261,9 @@ const COMMANDS: Command[] = [
     summary: "SQL, read-only: select * from posts|projects [limit n]",
     usage: "select * from <posts|projects> [limit n]",
     run: async (args, ctx) => {
-      const sql = `select ${args.join(" ")}`.toLowerCase().replace(/;$/, "");
-      const match = sql.match(/^select\s+(.+?)\s+from\s+(\w+)(?:\s+limit\s+(\d+))?$/);
-      if (!match) return [err("ERROR 1064 (42000): You have an error in your SQL syntax")];
-      const [, , table, limitRaw] = match;
+      const query = parseSelect(args);
+      if (!query) return [err("ERROR 1064 (42000): You have an error in your SQL syntax")];
+      const { table, limitRaw } = query;
       const limit = Math.min(Number(limitRaw ?? 10), 50);
       const started = performance.now();
       try {

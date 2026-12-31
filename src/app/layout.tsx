@@ -42,7 +42,7 @@ export async function generateMetadata(): Promise<Metadata> {
     const { data: settings } = await db
       .from("system_settings")
       .select("site_title, site_description")
-      .single();
+      .single().execute();
 
     if (settings) {
       title = settings.site_title || title;

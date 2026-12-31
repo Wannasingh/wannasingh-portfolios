@@ -9,7 +9,7 @@ export async function listProjects(): Promise<Project[]> {
     .from("projects")
     .select("*")
     .order("is_featured", { ascending: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false }).execute();
   return Array.isArray(data) ? (data as Project[]) : [];
 }
 

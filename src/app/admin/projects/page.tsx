@@ -41,7 +41,7 @@ export default function AdminProjectsPage() {
   const [keyFeaturesStr, setKeyFeaturesStr] = useState("");
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -55,7 +55,7 @@ export default function AdminProjectsPage() {
     const { data, error } = await db
       .from('projects')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false }).execute();
 
     if (error) {
        toast.error("Failed to load projects");
@@ -88,12 +88,12 @@ export default function AdminProjectsPage() {
   const handleDelete = async (id: string) => {
       if(!confirm("Are you sure? This action cannot be undone.")) return;
 
-      const { error } = await dbAdmin.from('projects').delete().eq('id', id);
+      const { error } = await dbAdmin.from('projects').delete().eq('id', id).execute();
       if(error) {
           toast.error("Failed to delete project");
       } else {
           toast.success("Project deleted");
-          fetchData();
+          void fetchData();
       }
   }
 
@@ -140,10 +140,10 @@ export default function AdminProjectsPage() {
 
       let error;
       if (currentProject.id) {
-         const res = await dbAdmin.from('projects').update(updateData).eq('id', currentProject.id);
+         const res = await dbAdmin.from('projects').update(updateData).eq('id', currentProject.id).execute();
          error = res.error;
       } else {
-         const res = await dbAdmin.from('projects').insert([updateData]);
+         const res = await dbAdmin.from('projects').insert([updateData]).execute();
          error = res.error;
       }
 
@@ -153,7 +153,7 @@ export default function AdminProjectsPage() {
       } else {
           toast.success("Project saved successfully");
           setIsDialogOpen(false);
-          fetchData();
+          void fetchData();
       }
       setSaving(false);
   }

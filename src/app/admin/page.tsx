@@ -12,7 +12,7 @@ export default function AdminPage() {
     const router = useRouter();
 
     useEffect(() => {
-        checkUser();
+        void checkUser();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 

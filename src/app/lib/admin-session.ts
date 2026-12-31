@@ -5,6 +5,7 @@
 // passwords) is still honoured so nothing breaks mid-migration.
 
 import { verifyJWT } from "./auth-utils";
+import { backendUrl } from "@/lib/api/backend-url";
 
 export interface AdminIdentity {
   email: string;
@@ -14,12 +15,6 @@ interface CookieReader {
   get(name: string): { value: string } | undefined;
 }
 
-function backendUrl(): string {
-  return (process.env.BACKEND_URL || "http://127.0.0.1:8080").replace(
-    /\/+$/,
-    "",
-  );
-}
 
 export async function adminFromCookies(
   cookies: CookieReader,

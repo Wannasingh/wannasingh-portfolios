@@ -23,7 +23,7 @@ export function WorkTable({ projects }: Readonly<{ projects: Project[] }>) {
   const [pos, setPos] = useState({ x: 0, y: 0 });
 
   const categories = useMemo(
-    () => Array.from(new Set(projects.map(projectCategory))).sort().map((c) => ({ value: c, label: c })),
+    () => Array.from(new Set(projects.map(projectCategory))).sort((a, b) => a.localeCompare(b)).map((c) => ({ value: c, label: c })),
     [projects],
   );
   const shown = category ? projects.filter((p) => projectCategory(p) === category) : projects;

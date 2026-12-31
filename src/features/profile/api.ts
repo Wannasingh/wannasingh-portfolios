@@ -10,20 +10,20 @@ async function rows<T>(query: PromiseLike<{ data: unknown }>): Promise<T[]> {
 }
 
 export async function getProfile(): Promise<Profile | null> {
-  const { data } = await db.from("profile").select("*").single();
+  const { data } = await db.from("profile").select("*").single().execute();
   return (data as Profile | null) ?? null;
 }
 
 export function listExperiences(): Promise<Experience[]> {
-  return rows<Experience>(db.from("experiences").select("*").order("display_order", { ascending: true }));
+  return rows<Experience>(db.from("experiences").select("*").order("display_order", { ascending: true }).execute());
 }
 
 export function listAvailability(): Promise<Availability[]> {
-  return rows<Availability>(db.from("availability").select("*").order("display_order", { ascending: true }));
+  return rows<Availability>(db.from("availability").select("*").order("display_order", { ascending: true }).execute());
 }
 
 export function listServices(): Promise<Service[]> {
-  return rows<Service>(db.from("services").select("*").order("display_order", { ascending: true }));
+  return rows<Service>(db.from("services").select("*").order("display_order", { ascending: true }).execute());
 }
 
 /** Resolves to null instead of throwing: pages render their fallbacks when the profile is missing. */

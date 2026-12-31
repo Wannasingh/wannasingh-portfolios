@@ -17,8 +17,8 @@ export default function AdminServicesPage() {
     const router = useRouter();
 
     useEffect(() => {
-        checkAuth();
-        fetchServices();
+        void checkAuth();
+        void fetchServices();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -31,7 +31,7 @@ export default function AdminServicesPage() {
         const { data, error } = await dbAdmin
             .from("services")
             .select("*")
-            .order("display_order", { ascending: true });
+            .order("display_order", { ascending: true }).execute();
 
         if (!error) setServices(data || []);
         setLoading(false);
@@ -39,20 +39,20 @@ export default function AdminServicesPage() {
 
     async function handleDelete(id: string) {
         if (!confirm("คุณแน่ใจหรือไม่?")) return;
-        const { error } = await dbAdmin.from("services").delete().eq("id", id);
+        const { error } = await dbAdmin.from("services").delete().eq("id", id).execute();
         if (error) alert("เกิดข้อผิดพลาด: " + error.message);
-        else fetchServices();
+        else void fetchServices();
     }
 
     async function handleSave() {
         if (editingId === "new") {
-            const { error } = await dbAdmin.from("services").insert([formData]);
+            const { error } = await dbAdmin.from("services").insert([formData]).execute();
             if (error) {
                 alert("เกิดข้อผิดพลาด: " + error.message);
                 return;
             }
         } else {
-            const { error } = await dbAdmin.from("services").update(formData).eq("id", editingId);
+            const { error } = await dbAdmin.from("services").update(formData).eq("id", editingId).execute();
             if (error) {
                 alert("เกิดข้อผิดพลาด: " + error.message);
                 return;
@@ -60,7 +60,7 @@ export default function AdminServicesPage() {
         }
         setEditingId(null);
         setFormData({});
-        fetchServices();
+        void fetchServices();
     }
 
     const iconOptions = ["FaReact", "RiNextjsFill", "IoLogoJavascript", "FaNode", "SiDotnet", "SiOracle"];

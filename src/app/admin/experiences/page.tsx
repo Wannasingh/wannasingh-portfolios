@@ -33,7 +33,7 @@ export default function AdminExperiencesPage() {
   const router = useRouter();
 
   useEffect(() => {
-    fetchExperiences();
+    void fetchExperiences();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -47,7 +47,7 @@ export default function AdminExperiencesPage() {
     const { data, error } = await db
       .from('experiences')
       .select('*')
-      .order('display_order', { ascending: true });
+      .order('display_order', { ascending: true }).execute();
 
     if (error) {
        toast.error("Failed to load experience data");
@@ -76,12 +76,12 @@ export default function AdminExperiencesPage() {
   const handleDelete = async (id: string) => {
       if(!confirm("Are you sure you want to delete this item?")) return;
 
-      const { error } = await dbAdmin.from('experiences').delete().eq('id', id);
+      const { error } = await dbAdmin.from('experiences').delete().eq('id', id).execute();
       if(error) {
           toast.error("Failed to delete item");
       } else {
           toast.success("Item deleted");
-          fetchExperiences();
+          void fetchExperiences();
       }
   }
 
@@ -100,11 +100,11 @@ export default function AdminExperiencesPage() {
       let error;
       if (currentExp.id) {
          // Update
-          const res = await dbAdmin.from('experiences').update(payload).eq('id', currentExp.id);
+          const res = await dbAdmin.from('experiences').update(payload).eq('id', currentExp.id).execute();
           error = res.error;
        } else {
           // Create
-          const res = await dbAdmin.from('experiences').insert([payload]);
+          const res = await dbAdmin.from('experiences').insert([payload]).execute();
           error = res.error;
       }
 
@@ -114,7 +114,7 @@ export default function AdminExperiencesPage() {
       } else {
           toast.success("Saved successfully");
           setIsDialogOpen(false);
-          fetchExperiences();
+          void fetchExperiences();
       }
       setSaving(false);
   }

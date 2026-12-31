@@ -27,8 +27,8 @@ export default function AdminTestimonialsPage() {
     const router = useRouter();
 
     useEffect(() => {
-        checkAuth();
-        fetchTestimonials();
+        void checkAuth();
+        void fetchTestimonials();
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -41,31 +41,31 @@ export default function AdminTestimonialsPage() {
         const { data, error } = await dbAdmin
             .from("testimonials")
             .select("*")
-            .order("display_order", { ascending: true });
+            .order("display_order", { ascending: true }).execute();
 
         if (!error) setTestimonials(data || []);
         setLoading(false);
     }
 
     async function handleDelete(id: string) {
-        const { error } = await dbAdmin.from("testimonials").delete().eq("id", id);
+        const { error } = await dbAdmin.from("testimonials").delete().eq("id", id).execute();
         if (!error) {
-            fetchTestimonials();
+            void fetchTestimonials();
             setDeleteDialog({ open: false, id: null });
         }
     }
 
     async function handleSave() {
         if (editingId === "new") {
-            const { error } = await dbAdmin.from("testimonials").insert([formData]);
+            const { error } = await dbAdmin.from("testimonials").insert([formData]).execute();
             if (error) return;
         } else {
-            const { error } = await dbAdmin.from("testimonials").update(formData).eq("id", editingId);
+            const { error } = await dbAdmin.from("testimonials").update(formData).eq("id", editingId).execute();
             if (error) return;
         }
         setEditingId(null);
         setFormData({});
-        fetchTestimonials();
+        void fetchTestimonials();
     }
 
     if (loading) {

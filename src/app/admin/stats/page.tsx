@@ -19,8 +19,8 @@ export default function AdminStatsPage() {
     const router = useRouter();
 
     useEffect(() => {
-        checkAuth();
-        fetchStats();
+        void checkAuth();
+        void fetchStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -33,31 +33,31 @@ export default function AdminStatsPage() {
         const { data, error } = await dbAdmin
             .from("stats")
             .select("*")
-            .order("display_order", { ascending: true });
+            .order("display_order", { ascending: true }).execute();
 
         if (!error) setStats(data || []);
         setLoading(false);
     }
 
     async function handleDelete(id: string) {
-        const { error } = await dbAdmin.from("stats").delete().eq("id", id);
+        const { error } = await dbAdmin.from("stats").delete().eq("id", id).execute();
         if (!error) {
-            fetchStats();
+            void fetchStats();
             setDeleteDialog({ open: false, id: null });
         }
     }
 
     async function handleSave() {
         if (editingId === "new") {
-            const { error } = await dbAdmin.from("stats").insert([formData]);
+            const { error } = await dbAdmin.from("stats").insert([formData]).execute();
             if (error) return;
         } else {
-            const { error } = await dbAdmin.from("stats").update(formData).eq("id", editingId);
+            const { error } = await dbAdmin.from("stats").update(formData).eq("id", editingId).execute();
             if (error) return;
         }
         setEditingId(null);
         setFormData({});
-        fetchStats();
+        void fetchStats();
     }
 
     if (loading) {

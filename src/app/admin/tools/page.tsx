@@ -28,8 +28,8 @@ export default function AdminToolsPage() {
     const iconOptions = ["FaReact", "FaNodeJs", "SiTypescript", "SiOracle", "SiDotnet", "FaDocker", "SiMongodb", "SiPostgresql"];
 
     useEffect(() => {
-        checkAuth();
-        fetchTools();
+        void checkAuth();
+        void fetchTools();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
@@ -42,31 +42,31 @@ export default function AdminToolsPage() {
         const { data, error } = await dbAdmin
             .from("tools")
             .select("*")
-            .order("display_order", { ascending: true });
+            .order("display_order", { ascending: true }).execute();
 
         if (!error) setTools(data || []);
         setLoading(false);
     }
 
     async function handleDelete(id: string) {
-        const { error } = await dbAdmin.from("tools").delete().eq("id", id);
+        const { error } = await dbAdmin.from("tools").delete().eq("id", id).execute();
         if (!error) {
-            fetchTools();
+            void fetchTools();
             setDeleteDialog({ open: false, id: null });
         }
     }
 
     async function handleSave() {
         if (editingId === "new") {
-            const { error } = await dbAdmin.from("tools").insert([formData]);
+            const { error } = await dbAdmin.from("tools").insert([formData]).execute();
             if (error) return;
         } else {
-            const { error } = await dbAdmin.from("tools").update(formData).eq("id", editingId);
+            const { error } = await dbAdmin.from("tools").update(formData).eq("id", editingId).execute();
             if (error) return;
         }
         setEditingId(null);
         setFormData({});
-        fetchTools();
+        void fetchTools();
     }
 
     if (loading) {
