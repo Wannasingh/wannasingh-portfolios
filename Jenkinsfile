@@ -99,7 +99,7 @@ pipeline {
         ZAP        = 'zaproxy/zap-stable:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c'
         DOCKER_BUILDKIT = '1'
         // PF-36: SonarQube on Osaka (Tailscale address); Node for SonarJS comes from this image.
-        SONAR_HOST = 'http://100.67.223.61:9000'
+        SONAR_HOST = 'http://sonarqube:9000'
         SONAR_NODE = 'node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202'
     }
 
