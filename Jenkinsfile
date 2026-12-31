@@ -98,6 +98,9 @@ pipeline {
         K6         = 'grafana/k6:1.8.3@sha256:2cd9cd09e4119340a122aaf06f30cf3009c19db23b87954909fba0d3eda58e08'
         ZAP        = 'zaproxy/zap-stable:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c'
         DOCKER_BUILDKIT = '1'
+        // PF-36: SonarQube on Osaka (Tailscale address); Node for SonarJS comes from this image.
+        SONAR_HOST = 'http://100.67.223.61:9000'
+        SONAR_NODE = 'node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202'
     }
 
     stages {
@@ -204,13 +207,34 @@ pipeline {
 
         stage('4. SonarQube') {
             steps {
-                // No SonarQube server is configured on the Osaka Jenkins yet: report, never block.
-                catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
-                    withSonarQubeEnv('SonarQube') {
-                        sh 'sonar-scanner'
-                    }
-                    timeout(time: 10, unit: 'MINUTES') {
-                        waitForQualityGate abortPipeline: false
+                // PF-36: the scanner in the Jenkins container (aarch64, bundled JRE) plus Node from a
+                // pinned image (SonarJS needs it). Token from Infisical staging /CI_Sonar, only ever in
+                // the scanner's environment. A failing quality gate marks the build UNSTABLE.
+                catchError(buildResult: 'UNSTABLE', stageResult: 'UNSTABLE') {
+                    sh '''
+                        set -eu
+                        mkdir -p .bin
+                        docker rm -f "$CI_ID-node" >/dev/null 2>&1 || true
+                        docker create --name "$CI_ID-node" "$SONAR_NODE" >/dev/null
+                        docker cp "$CI_ID-node:/usr/local/bin/node" .bin/node
+                        docker rm -f "$CI_ID-node" >/dev/null
+                        .bin/node -v
+                        # Vitest ran inside the tester image at /app: make its paths repository-relative.
+                        if [ -f coverage/lcov.info ]; then sed -i 's#^SF:/app/#SF:#' coverage/lcov.info; fi
+                    '''
+                    withCredentials([usernamePassword(credentialsId: 'portfolio-infisical-staging',
+                                     usernameVariable: 'INFISICAL_UNIVERSAL_AUTH_CLIENT_ID',
+                                     passwordVariable: 'INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET')]) {
+                        timeout(time: 15, unit: 'MINUTES') {
+                            sh '''
+                                set +x
+                                python3 scripts/ci/sonar_scan.py \
+                                    -Dsonar.host.url="$SONAR_HOST" \
+                                    -Dsonar.projectVersion="$IMAGE_TAG" \
+                                    -Dsonar.nodejs.executable="$WORKSPACE/.bin/node" \
+                                    -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=600
+                            '''
+                        }
                     }
                 }
             }
